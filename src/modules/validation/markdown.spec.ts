@@ -206,6 +206,127 @@ describe('validateMarkdown', () => {
         ).toBe(false);
     });
 
+    it('validates both preset and literal asset paths', async () => {
+        const root = mkdtempSync(join(tmpdir(), 'diplodoc-markdown-assets-'));
+
+        try {
+            mkdirSync(join(root, '_assets'));
+            writeFileSync(join(root, '.yfm'), '{}\n');
+            writeFileSync(
+                join(root, 'presets.yaml'),
+                dump({
+                    default: {
+                        'bandits-icon': '_assets/bandits.svg',
+                        'missing-icon': '_assets/missing.svg',
+                        'remote-icon': 'https://example.com/icon.svg',
+                        icons: {name: 'bandits'},
+                    },
+                }),
+            );
+            writeFileSync(
+                join(root, '_assets/bandits.svg'),
+                '<svg xmlns="http://www.w3.org/2000/svg"/>',
+            );
+            writeFileSync(join(root, '_assets/7.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
+
+            const file = join(root, 'index.md');
+            const content = [
+                '# Icons',
+                '',
+                '![]({{bandits-icon}} =32x)',
+                '',
+                '![Inline](_assets/{{icons.name}}.svg){inline=true}',
+                '',
+                '![Spaced](<_assets/{{ icons.name }}.svg>)',
+                '',
+                '![Filtered](<_assets/{{ icons.name | length }}.svg>)',
+                '',
+                '![Remote]({{remote-icon}})',
+                '',
+                '![Undefined]({{undefined-icon}})',
+                '',
+                '![Missing preset asset]({{missing-icon}})',
+                '',
+                '![Literal](_assets/bandits.svg)',
+                '',
+                '![Missing](_assets/missing.svg){inline=true}',
+                '',
+                '![Unpaired braces](_assets/{{missing.svg)',
+                '',
+                '![Escaped variable](_assets/not_var{{missing}}.svg)',
+                '',
+                '[Broken link](missing.md)',
+                '',
+            ].join('\n');
+
+            const diagnostics = await validateMarkdown(createDocument(content, file) as never);
+            const assetErrors = diagnostics
+                .map(({message}) => message)
+                .filter((message) =>
+                    /^Diplodoc: (?:Asset not found:|SVG .* not found$)/.test(message),
+                );
+
+            expect(assetErrors).toEqual([
+                `Diplodoc: Asset not found: {{undefined-icon}} in ${file}`,
+                `Diplodoc: Asset not found: {{missing-icon}} in ${file}`,
+                `Diplodoc: SVG /_assets/missing.svg from ${file} not found`,
+                `Diplodoc: Asset not found: _assets/missing.svg in ${file}`,
+                `Diplodoc: Asset not found: _assets/{{missing.svg in ${file}`,
+                `Diplodoc: Asset not found: _assets/not_var{{missing}}.svg in ${file}`,
+            ]);
+            expect(
+                diagnostics.some(({message}) =>
+                    message.includes('Link is unreachable: missing.md'),
+                ),
+            ).toBe(true);
+
+            rmSync(join(root, 'presets.yaml'));
+
+            const withoutPresets = await validateMarkdown(createDocument(content, file) as never);
+
+            expect(withoutPresets.map(({message}) => message)).toContain(
+                `Diplodoc: Asset not found: {{bandits-icon}} in ${file}`,
+            );
+        } finally {
+            rmSync(root, {recursive: true, force: true});
+        }
+    });
+
+    it('checks the selected preset before falling back to the default in each directory', async () => {
+        const root = mkdtempSync(join(tmpdir(), 'diplodoc-markdown-presets-'));
+
+        try {
+            const nested = join(root, 'nested');
+            mkdirSync(nested);
+            writeFileSync(join(root, '.yfm'), 'varsPreset: public\n');
+            writeFileSync(join(root, 'ok.png'), 'image');
+            writeFileSync(
+                join(root, 'presets.yaml'),
+                dump({
+                    default: {'selected-icon': '../missing.png'},
+                    public: {'selected-icon': '../ok.png', 'overridden-icon': '../ok.png'},
+                }),
+            );
+            writeFileSync(
+                join(nested, 'presets.yaml'),
+                'default:\n  overridden-icon: ../missing.png\n',
+            );
+
+            const file = join(nested, 'index.md');
+            const content =
+                '# Icons\n\n![Selected]({{selected-icon}})\n\n![Overridden]({{overridden-icon}})\n';
+            const errors = await validateMarkdown(createDocument(content, file) as never);
+
+            expect(
+                errors
+                    .filter(({message}) => message.includes('Asset not found'))
+                    .map(({message}) => message),
+            ).toEqual([`Diplodoc: Asset not found: {{overridden-icon}} in ${file}`]);
+        } finally {
+            rmSync(root, {recursive: true, force: true});
+        }
+    });
+
     it('places duplicate missing-asset diagnostics on each occurrence', async () => {
         const row = '|| ![a](_assets/miss.svg) | ![b](_assets/miss.svg) ||';
         const diagnostics = await validateMarkdown(
