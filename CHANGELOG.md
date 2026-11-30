@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.8.2](https://github.com/diplodoc-platform/vsc/compare/v1.8.1...v1.8.2) (2026-11-30)
+
+
+### Bug Fixes
+
+* fixed fake presets errors ([#273](https://github.com/diplodoc-platform/vsc/issues/273)) ([6c57769](https://github.com/diplodoc-platform/vsc/commit/6c577697de483bd4a57da0bba4a24522161dca24))
+
 ## [1.8.1](https://github.com/diplodoc-platform/vsc/compare/v1.8.0...v1.8.1) (2026-11-28)
 
 
