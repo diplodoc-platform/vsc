@@ -28,6 +28,7 @@ import {
 } from './utils';
 import {validateLiquidConditions} from './liquid-conditions';
 import {createOpenApiLinkSkipper} from './openapi';
+import {presetImagesPlugin} from './preset-images';
 import {isYaMakeProvidedLink} from './ya-make';
 
 function liquidConditionDiagnostics(content: string): vscode.Diagnostic[] {
@@ -110,7 +111,7 @@ export async function validateMarkdown(
     );
 
     const lintErrors = await yfmlint(content, filePath, {
-        plugins: allPlugins,
+        plugins: [...allPlugins, presetImagesPlugin(filePath, yfmConfig ?? undefined)],
         pluginOptions: {
             path: filePath,
             root,

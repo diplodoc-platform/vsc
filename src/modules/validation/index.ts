@@ -6,6 +6,7 @@ import * as path from 'path';
 import {load as yamlLoad} from 'js-yaml';
 
 import {getVscConfig, isFileExcluded, isInExcludedDir, isYfmFile, logger} from '../utils';
+import {PRESETS_FILENAME} from '../liquid/constants';
 import {LruCache} from '../shared/lru-cache';
 import {isToc} from '../../utils';
 import * as telemetry from '../telemetry';
@@ -214,17 +215,22 @@ export function activate(context: vscode.ExtensionContext) {
 
     const yfmConfigWatcher = vscode.workspace.createFileSystemWatcher('**/.yfm');
     const yfmlintConfigWatcher = vscode.workspace.createFileSystemWatcher('**/.yfmlint');
+    const presetsWatcher = vscode.workspace.createFileSystemWatcher(`**/${PRESETS_FILENAME}`);
 
     context.subscriptions.push(
         collection,
         yfmConfigWatcher,
         yfmlintConfigWatcher,
+        presetsWatcher,
         yfmConfigWatcher.onDidChange(() => revalidateOnConfigChange()),
         yfmConfigWatcher.onDidCreate(() => revalidateOnConfigChange()),
         yfmConfigWatcher.onDidDelete(() => revalidateOnConfigChange()),
         yfmlintConfigWatcher.onDidChange(() => revalidateOnConfigChange()),
         yfmlintConfigWatcher.onDidCreate(() => revalidateOnConfigChange()),
         yfmlintConfigWatcher.onDidDelete(() => revalidateOnConfigChange()),
+        presetsWatcher.onDidChange(() => revalidateOnConfigChange()),
+        presetsWatcher.onDidCreate(() => revalidateOnConfigChange()),
+        presetsWatcher.onDidDelete(() => revalidateOnConfigChange()),
         vscode.workspace.onDidOpenTextDocument((doc) => {
             if (isSupportedDocument(doc)) {
                 scheduleValidation(doc);

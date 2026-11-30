@@ -356,6 +356,8 @@ These come via `pluginOptions.log` callbacks — **not** via the global `@diplod
 | includes                                          | `Skip error: {e} in {path}`                         | error |
 | anchors                                           | `Header without title[ in {path}]`                  | warn  |
 
+Markdown validation resolves Liquid in image paths using `.yfm` variables, the selected `varsPreset`, and inherited `presets.yaml` files. The image plugin receives the substituted path when it resolves to a local file or an external image URL. Unresolved variables and missing files keep the diagnostic on the original Markdown path.
+
 Messages from `@diplodoc/transform/lib/liquid/` (conditions, cycles, substitutions) go through the **global** `log_1.log` and are **NOT captured** by our `pluginOptions.log`:
 
 - `Condition block must be closed`, `If/For block must be opened before close`, `For block must be closed`
