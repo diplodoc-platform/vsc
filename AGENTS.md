@@ -266,6 +266,10 @@ Errors arrive via **two independent channels** — do not confuse them:
 
 `getPluginRange()` must figure out the range from the message text alone. It uses `DIRECTIVE_HANDLERS` table (regex → document search) and specific handlers for links/assets/includes.
 
+Markdown validation uses the Markdown-it parse environment to capture plugin messages for the validated file. Nested parses for includes or link titles use their own source path. The caller's source is restored when the nested parse exits so messages about the reference itself, such as a missing link title, are still captured.
+
+Plugins that run after include expansion can report on the assembled page. For example, the anchors plugin checks included headings during the outer parse and its `Header without title` message does not carry the heading's source.
+
 #### yfmlint configuration
 
 `@diplodoc/yfmlint` has `default: false` in its built-in config, meaning rules won't run unless enabled. The extension builds the lint config via `buildLintConfig()` (`validation/utils.ts`, called from `markdown.ts`) in the following merge order (lowest to highest priority):
