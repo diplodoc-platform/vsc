@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.8.3](https://github.com/diplodoc-platform/vsc/compare/v1.8.2...v1.8.3) (2026-12-01)
+
+
+### Bug Fixes
+
+* fixed included errors ([#275](https://github.com/diplodoc-platform/vsc/issues/275)) ([165dea9](https://github.com/diplodoc-platform/vsc/commit/165dea9e927fb8d2108e1abccc3adf8a7a7f5bd5))
+
 ## [1.8.2](https://github.com/diplodoc-platform/vsc/compare/v1.8.1...v1.8.2) (2026-11-30)
 
 
