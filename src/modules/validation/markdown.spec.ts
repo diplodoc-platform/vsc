@@ -1,5 +1,5 @@
 import {afterEach, beforeEach, describe, expect, it} from 'vitest';
-import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'fs';
+import {mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync} from 'fs';
 import {tmpdir} from 'os';
 import {join} from 'path';
 import {dump} from 'js-yaml';
@@ -18,6 +18,110 @@ function createDocument(text: string, fileName = join(__dirname, '../../../tests
 }
 
 describe('validateMarkdown', () => {
+    describe('plugin diagnostics in referenced Markdown', () => {
+        let root: string;
+
+        beforeEach(() => {
+            root = mkdtempSync(join(realpathSync(tmpdir()), 'diplodoc references-'));
+        });
+
+        afterEach(() => {
+            rmSync(root, {recursive: true, force: true});
+        });
+
+        it.each([
+            {
+                reference: '[{#T}](target.md)',
+                markup: '{% note invalid %}\n\nText.\n\n{% endnote %}',
+                message: 'Diplodoc: Incorrect syntax for notes',
+            },
+            {
+                reference: '{% include [Target](target.md) %}',
+                markup: '{% note tip %}\n\nText.',
+                message: 'Diplodoc: Note must be closed',
+            },
+            {
+                reference: '{% include [Target](target.md) %}',
+                markup: '![Missing image](target-missing.png)',
+                message: 'Diplodoc: Asset not found: target-missing.png',
+            },
+            {
+                reference: '[{#T}](target.md)',
+                markup: '[Broken link](target-missing.md)',
+                message: 'Diplodoc: Link is unreachable: target-missing.md',
+            },
+            {
+                reference: '[{#T}](target.md)',
+                markup: '{% changelog %}\n\nText.',
+                message: 'Diplodoc: Changelog close tag',
+            },
+        ])(
+            'reports $message in its source file when referenced by $reference',
+            async ({reference, markup, message}) => {
+                const target = join(root, 'target.md');
+                const targetText = `# Target\n\n${markup}\n`;
+                writeFileSync(target, targetText);
+
+                const text = [
+                    '# Source',
+                    'Some overview.',
+                    '',
+                    '{% note tip "" %}',
+                    '',
+                    'Advice.',
+                    '',
+                    '{% endnote %}',
+                    '',
+                    reference,
+                    '',
+                    '[Broken local link](source-missing.md)',
+                    '',
+                ].join('\n');
+                const sourceDiagnostics = await validateMarkdown(
+                    createDocument(text, join(root, 'source.md')) as never,
+                );
+                const targetDiagnostics = await validateMarkdown(
+                    createDocument(targetText, target) as never,
+                );
+
+                expect(
+                    sourceDiagnostics.filter((diagnostic) =>
+                        diagnostic.message.startsWith(message),
+                    ),
+                ).toEqual([]);
+                expect(
+                    sourceDiagnostics
+                        .filter(({message}) =>
+                            message.startsWith('Diplodoc: Link is unreachable: source-missing.md'),
+                        )
+                        .map(({range}) => range.start.line),
+                ).toEqual([11]);
+                expect(
+                    targetDiagnostics
+                        .filter((diagnostic) => diagnostic.message.startsWith(message))
+                        .map((diagnostic) => diagnostic.range.start.line),
+                ).toEqual([2]);
+            },
+        );
+
+        it('keeps the warning about a missing title on the referencing link', async () => {
+            writeFileSync(join(root, 'target.md'), 'Page without a heading.\n');
+
+            const text = '# Source\n\n[{#T}](target.md)\n';
+            const diagnostics = await validateMarkdown(
+                createDocument(text, join(root, 'source.md')) as never,
+            );
+
+            expect(
+                diagnostics
+                    .filter(({message}) =>
+                        message.startsWith('Diplodoc: Title not found: target.md'),
+                    )
+                    .map(({range}) => range.start.line),
+            ).toEqual([2]);
+        });
+    });
+
     describe('generated OpenAPI overview links', () => {
         let root: string;
 

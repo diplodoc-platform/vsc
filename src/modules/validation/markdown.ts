@@ -1,4 +1,5 @@
 import type {PluginMessage, ValidationMessage, YfmLintError} from './types';
+import type MarkdownIt from 'markdown-it';
 import type {TextDocument} from 'vscode';
 
 import * as vscode from 'vscode';
@@ -89,6 +90,46 @@ const allPlugins = [
     linksPlugin,
 ];
 
+function collectTransformMessages(filePath: string) {
+    const messages: PluginMessage[] = [];
+    let sourcePath = filePath;
+
+    function trackSource(md: MarkdownIt) {
+        const parse = md.parse.bind(md);
+
+        md.parse = (markdown, env) => {
+            const previousSource = sourcePath;
+            const parseSource: unknown = env?.path;
+
+            if (typeof parseSource === 'string' && parseSource) {
+                sourcePath = parseSource;
+            }
+
+            try {
+                return parse(markdown, env);
+            } finally {
+                sourcePath = previousSource;
+            }
+        };
+    }
+
+    function capture(level: PluginMessage['level'], message: string) {
+        if (sourcePath === filePath || path.relative(filePath, sourcePath) === '') {
+            messages.push({level, message});
+        }
+    }
+
+    return {
+        messages,
+        trackSource,
+        log: {
+            error: (message: string) => capture('error', message),
+            warn: (message: string) => capture('warn', message),
+            info: (message: string) => capture('info', message),
+        },
+    };
+}
+
 export async function validateMarkdown(
     document: TextDocument,
     vscLintRules: Record<string, unknown> = {},
@@ -96,7 +137,7 @@ export async function validateMarkdown(
     const content = document.getText();
     const filePath = document.fileName;
     const root = path.dirname(filePath);
-    const pluginMessages: PluginMessage[] = [];
+    const transform = collectTransformMessages(filePath);
     const yfmConfig = findConfig(root, '.yfm');
     const yfmlintConfig = findConfig(root, '.yfmlint');
     const allowHtml = yfmConfig?.allowHtml ?? yfmConfig?.allowHTML ?? false;
@@ -111,32 +152,25 @@ export async function validateMarkdown(
     );
 
     const lintErrors = await yfmlint(content, filePath, {
-        plugins: [...allPlugins, presetImagesPlugin(filePath, yfmConfig ?? undefined)],
+        plugins: [
+            transform.trackSource,
+            ...allPlugins,
+            presetImagesPlugin(filePath, yfmConfig ?? undefined),
+        ],
         pluginOptions: {
             path: filePath,
             root,
             extractTitle: true,
             needSkipLinkFn,
             svgInline: {enabled: false},
-            log: {
-                error(message: string) {
-                    pluginMessages.push({level: 'error', message});
-                },
-                warn(message: string) {
-                    pluginMessages.push({level: 'warn', message});
-                },
-                info(message: string) {
-                    pluginMessages.push({level: 'info', message});
-                },
-            },
+            log: transform.log,
         },
         frontMatter: FRONTMATTER_RE,
         lintConfig,
     });
 
     const yaMakeDests = getYaMakeDests(root);
-
-    const errors = [...(lintErrors || []), ...pluginMessages].filter(
+    const errors = [...(lintErrors || []), ...transform.messages].filter(
         (error) =>
             !isUnknownCodeDirective(error) &&
             !isTermDefinition(error, content) &&
