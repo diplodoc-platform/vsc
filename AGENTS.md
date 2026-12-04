@@ -620,7 +620,7 @@ When a `.md` or blocks-yaml file is renamed and was referenced in any TOC file o
 `src/modules/orphan/code-actions.ts` implements `OrphanCodeActionProvider` (registered for `{language: 'markdown'}`). When an orphan diagnostic is present on line 0, a lightbulb appears offering:
 
 - **Open [toc-name]** — opens the nearest or root `toc*.yaml` without changes
-- **Add to [toc-name]** — inserts `- name: ''\n  href: <relative-path>` after the last `href:` in the toc, then reveals the new line
+- **Add to [toc-name]** — appends a top-level `items` entry, uses the first Markdown H1 as its `name` when present, then reveals the new line
 
 Two toc targets appear when they differ (nearest ≠ root). When nearest equals root, only one pair of actions is shown.
 
@@ -628,9 +628,9 @@ Two toc targets appear when they differ (nearest ≠ root). When nearest equals 
 
 **`findRootToc(fsPath)`** — returns the `toc*.yaml` at the yfm root directory.
 
-**`buildInsertEdit(tocUri, content, orphanPath, tocPath)`** — locates the last `href:` line, inserts the new entry after it preserving the file's indentation style.
+**`buildInsertEdit(tocUri, content, orphanPath, name)`** — uses YAML source ranges to append to the root `items` sequence without rewriting other content. The new `href` is relative to the selected toc.
 
-**`resolveCodeAction`** (async) — reads the toc content lazily when the user opens the lightbulb, avoiding file I/O in `provideCodeActions`.
+**`resolveCodeAction`** (async) — reads the current toc and Markdown editor buffers when resolving the Add action. `provideCodeActions` only constructs the available actions.
 
 The orphan diagnostic range was fixed from `(0,0,0,0)` to `(0,0,0,Number.MAX_SAFE_INTEGER)` — the full first line is now underlined (the previous zero-length range produced no squiggly, only a Problems panel entry).
 

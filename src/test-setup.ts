@@ -267,6 +267,7 @@ vi.mock('vscode', () => ({
         SymbolicLink: 64,
     },
     workspace: {
+        openTextDocument: vi.fn(),
         fs: {
             stat: vi.fn().mockResolvedValue({}),
             readFile: vi.fn().mockResolvedValue(new Uint8Array()),

@@ -1,16 +1,21 @@
+import type {YAMLMap, YAMLSeq} from 'yaml';
+
 import {readdirSync} from 'fs';
+import MarkdownIt from 'markdown-it';
 import {basename, dirname, join, relative} from 'path';
 import * as vscode from 'vscode';
+import {LineCounter, isMap, isScalar, isSeq, parseDocument, stringify} from 'yaml';
 
+import {FRONTMATTER_RE} from '../shared/frontmatter';
 import {findYfmRoot, getVscConfig, isFileExcluded, isIncluded, isYfmFile} from '../utils';
-
-import {HREF_RE} from './constants';
 
 export const ORPHAN_DIAGNOSTIC_MESSAGE =
     'File is not referenced in toc.yaml or included via {% include %}';
 
 const REVEAL_TOC_ENTRY_COMMAND = 'diplodoc.orphan.revealTocEntry';
 const OPEN_TOC_COMMAND = 'diplodoc.orphan.openToc';
+const markdown = new MarkdownIt({html: true});
+const yamlOptions = {lineWidth: 0, singleQuote: true};
 
 function findTocInDir(dir: string): string | null {
     try {
@@ -61,84 +66,163 @@ export function findRootToc(fsPath: string): string | null {
     return findTocInDir(yfmRoot);
 }
 
-export function detectItemIndent(content: string): string {
-    const match = /^(\s+)- /m.exec(content);
-
-    return match ? match[1] : '  ';
-}
-
 export function computeHref(tocPath: string, orphanPath: string): string {
     const tocDir = dirname(tocPath);
 
     return relative(tocDir, orphanPath).replace(/\\/g, '/');
 }
 
-async function readTocContent(tocPath: string): Promise<string | null> {
-    try {
-        const bytes = await vscode.workspace.fs.readFile(vscode.Uri.file(tocPath));
+function getMarkdownTitle(content: string): string {
+    const body = content.replace(FRONTMATTER_RE, '');
+    const tokens = markdown.parse(body, {});
+    const heading = tokens.findIndex(
+        (token) => token.type === 'heading_open' && token.tag === 'h1' && token.level === 0,
+    );
 
-        return Buffer.from(bytes).toString('utf-8');
+    if (heading === -1) {
+        return '';
+    }
+
+    return tokens[heading + 1].content.replace(/\s*\n\s*/g, ' ');
+}
+
+async function readTocContent(tocUri: vscode.Uri): Promise<string | null> {
+    try {
+        const document = await vscode.workspace.openTextDocument(tocUri);
+
+        return document.getText();
     } catch {
         return null;
     }
+}
+
+function buildFlowInsertion(
+    collection: YAMLMap.Parsed | YAMLSeq.Parsed,
+    blankValueOffset: number | undefined,
+    content: string,
+    item: string,
+): {offset: number; text: string} {
+    if (isSeq(collection)) {
+        const offset = collection.range[1] - 1;
+        const last = collection.items.at(-1);
+        const trailing = last ? content.slice(last.range[1], offset).replace(/#[^\r\n]*/g, '') : '';
+        const separator = last && !trailing.includes(',') ? ', ' : '';
+
+        return {offset, text: separator + item};
+    }
+
+    if (blankValueOffset !== undefined) {
+        return {offset: blankValueOffset, text: `[${item}]`};
+    }
+
+    const separator = collection.items.length ? ', ' : '';
+
+    return {offset: collection.range[0] + 1, text: `items: [${item}]${separator}`};
+}
+
+function findBlockInsertion(content: string, offset: number, eol: string) {
+    if (!offset || content[offset - 1] === '\n') {
+        return {offset, prefix: ''};
+    }
+
+    const nextLine = content.indexOf('\n', offset);
+
+    return nextLine === -1 ? {offset, prefix: eol} : {offset: nextLine + 1, prefix: ''};
+}
+
+function parseTocItems(content: string, lineCounter: LineCounter) {
+    const document = parseDocument(content, {lineCounter});
+    const root = document.contents;
+    const mapping = isMap(root) ? root : undefined;
+
+    if (document.errors.length || (root && !mapping && !(isScalar(root) && root.source === ''))) {
+        return;
+    }
+
+    const items = mapping?.items.find(({key}) => isScalar(key) && key.value === 'items')?.value;
+    const sequence = isSeq(items) ? items : undefined;
+    const blankItems = isScalar(items) && items.source === '' ? items : undefined;
+
+    if (items && !sequence && !blankItems) {
+        return;
+    }
+
+    return {mapping, sequence, blankItems, documentEnd: document.range[1]};
 }
 
 export function buildInsertEdit(
     tocUri: vscode.Uri,
     content: string,
     orphanPath: string,
-    tocPath: string,
-): {edit: vscode.WorkspaceEdit; nameLine: number} {
-    const lines = content.split('\n');
-    const indent = detectItemIndent(content);
-    const href = computeHref(tocPath, orphanPath);
-    const entry = `${indent}- name: ''\n${indent}  href: ${href}\n`;
+    name = '',
+): {edit: vscode.WorkspaceEdit; nameLine: number} | undefined {
+    const lineCounter = new LineCounter();
+    const toc = parseTocItems(content, lineCounter);
 
-    let lastHrefIdx = -1;
-
-    for (let i = lines.length - 1; i >= 0; i--) {
-        if (HREF_RE.test(lines[i])) {
-            lastHrefIdx = i;
-            break;
-        }
+    if (!toc) {
+        return;
     }
 
+    const {mapping, sequence, blankItems, documentEnd} = toc;
+    const href = computeHref(tocUri.fsPath, orphanPath);
+    const alreadyAdded = sequence?.items.some((item) => {
+        const link: unknown = isMap(item) ? item.get('href') : undefined;
+
+        return link === href;
+    });
+
+    if (alreadyAdded) {
+        return;
+    }
+
+    const eol = content.match(/\r?\n/)?.[0] ?? '\n';
+    const rootIndent = ' '.repeat(mapping ? lineCounter.linePos(mapping.range[0]).col - 1 : 0);
     const edit = new vscode.WorkspaceEdit();
-    let nameLine: number;
+    const flowCollection = sequence?.flow ? sequence : mapping?.flow && mapping;
 
-    if (lastHrefIdx === -1) {
-        const endsWithNl = content.endsWith('\n');
-        const lastLineIdx = lines.length - 1;
-
-        if (endsWithNl) {
-            edit.insert(vscode.Uri.file(tocPath), new vscode.Position(lastLineIdx, 0), entry);
-            nameLine = lastLineIdx;
-        } else {
-            edit.insert(
-                tocUri,
-                new vscode.Position(lastLineIdx, lines[lastLineIdx].length),
-                '\n' + entry,
-            );
-            nameLine = lastLineIdx + 1;
-        }
-    } else if (content.endsWith('\n')) {
-        edit.insert(tocUri, new vscode.Position(lastHrefIdx + 1, 0), entry);
-        nameLine = lastHrefIdx + 1;
-    } else {
-        edit.insert(
-            tocUri,
-            new vscode.Position(lastHrefIdx, lines[lastHrefIdx].length),
-            '\n' + entry,
+    if (flowCollection) {
+        const indent = rootIndent + '  ';
+        const item = [
+            '{',
+            `${indent}name: ${JSON.stringify(name)},`,
+            `${indent}href: ${JSON.stringify(href)}`,
+            `${indent}}`,
+        ].join(eol);
+        const {offset, text} = buildFlowInsertion(
+            flowCollection,
+            blankItems?.range[0],
+            content,
+            item,
         );
-        nameLine = lastHrefIdx + 1;
+        const {line, col} = lineCounter.linePos(offset);
+
+        edit.insert(tocUri, new vscode.Position(line - 1, col - 1), text);
+
+        return {edit, nameLine: line};
     }
+
+    const indent = sequence
+        ? ' '.repeat(lineCounter.linePos(sequence.range[0]).col - 1)
+        : rootIndent + '  ';
+    const entry = stringify([{name, href}], yamlOptions)
+        .trimEnd()
+        .split('\n')
+        .map((line) => indent + line)
+        .join(eol);
+    const header = sequence || blankItems ? '' : `${rootIndent}items:${eol}`;
+    const nodeEnd = sequence?.range[1] ?? blankItems?.range[2] ?? documentEnd;
+    const {offset, prefix} = findBlockInsertion(content, nodeEnd, eol);
+    const {line, col} = lineCounter.linePos(offset);
+    const nameLine = line - 1 + Number(Boolean(prefix)) + Number(Boolean(header));
+
+    edit.insert(tocUri, new vscode.Position(line - 1, col - 1), `${prefix}${header}${entry}${eol}`);
 
     return {edit, nameLine};
 }
 
 interface AddToTocAction extends vscode.CodeAction {
     _tocPath: string;
-    _orphanPath: string;
+    _document: vscode.TextDocument;
 }
 
 function isAddToTocAction(action: vscode.CodeAction): action is AddToTocAction {
@@ -267,7 +351,7 @@ export class OrphanCodeActionProvider
             ) as AddToTocAction;
 
             addAction._tocPath = path;
-            addAction._orphanPath = fsPath;
+            addAction._document = document;
 
             actions.push(openAction, addAction);
         }
@@ -280,25 +364,26 @@ export class OrphanCodeActionProvider
             return action;
         }
 
-        const content = await readTocContent(action._tocPath);
+        const tocUri = vscode.Uri.file(action._tocPath);
+        const content = await readTocContent(tocUri);
 
         if (content === null) {
             return action;
         }
 
-        const tocUri = vscode.Uri.file(action._tocPath);
-        const {edit, nameLine} = buildInsertEdit(
-            tocUri,
-            content,
-            action._orphanPath,
-            action._tocPath,
-        );
+        const document = action._document;
+        const name = getMarkdownTitle(document.getText());
+        const insertion = buildInsertEdit(tocUri, content, document.uri.fsPath, name);
 
-        action.edit = edit;
+        if (!insertion) {
+            return action;
+        }
+
+        action.edit = insertion.edit;
         action.command = {
             command: REVEAL_TOC_ENTRY_COMMAND,
             title: 'Show in toc.yaml',
-            arguments: [action._tocPath, nameLine],
+            arguments: [action._tocPath, insertion.nameLine],
         };
 
         return action;
