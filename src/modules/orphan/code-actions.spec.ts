@@ -1,19 +1,22 @@
 import type * as vscode from 'vscode';
 
+import assert from 'assert';
 import {mkdirSync, rmSync, writeFileSync} from 'fs';
 import {join} from 'path';
 import {tmpdir} from 'os';
-import {afterAll, beforeAll, beforeEach, describe, expect, it} from 'vitest';
+import {load} from 'js-yaml';
+import {afterAll, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
+import {workspace} from 'vscode';
 
 import {
     ORPHAN_DIAGNOSTIC_MESSAGE,
     OrphanCodeActionProvider,
     buildInsertEdit,
     computeHref,
-    detectItemIndent,
     findNearestToc,
     findRootToc,
 } from './code-actions';
+import {HREF_RE} from './constants';
 
 describe('findNearestToc / findRootToc', () => {
     const root = join(tmpdir(), `orphan-codeactions-test-${process.pid}`);
@@ -65,20 +68,6 @@ describe('findNearestToc / findRootToc', () => {
     });
 });
 
-describe('detectItemIndent', () => {
-    it('detects 2-space indent', () => {
-        expect(detectItemIndent('items:\n  - name: A\n    href: a.md\n')).toBe('  ');
-    });
-
-    it('detects 4-space indent', () => {
-        expect(detectItemIndent('items:\n    - name: A\n      href: a.md\n')).toBe('    ');
-    });
-
-    it('defaults to 2 spaces when no items found', () => {
-        expect(detectItemIndent('title: My docs\n')).toBe('  ');
-    });
-});
-
 describe('computeHref', () => {
     it('returns filename when file is next to toc', () => {
         expect(computeHref('/docs/toc.yaml', '/docs/orphan.md')).toBe('orphan.md');
@@ -97,22 +86,36 @@ function makeUri(path: string) {
     return {fsPath: path} as vscode.Uri;
 }
 
-type EditEntry = {edit: {text: string}};
+type EditEntry = {edit: {position: vscode.Position; text: string}};
+
+function applyInsert(content: string, edit: vscode.WorkspaceEdit) {
+    const [{edit: insertion}] = (edit as unknown as {edits: EditEntry[]}).edits;
+    const lines = content.split('\n');
+    const {line, character} = insertion.position;
+    const offset = lines.slice(0, line).reduce((length, text) => length + text.length + 1, 0);
+
+    return (
+        content.slice(0, offset + character) + insertion.text + content.slice(offset + character)
+    );
+}
 
 function getInsertText(edit: vscode.WorkspaceEdit): string {
     return (edit as unknown as {edits: EditEntry[]}).edits[0].edit.text;
 }
 
+function makeInsert(tocUri: vscode.Uri, content: string, orphanPath: string, name?: string) {
+    const insertion = buildInsertEdit(tocUri, content, orphanPath, name);
+
+    assert(insertion);
+
+    return insertion;
+}
+
 describe('buildInsertEdit', () => {
-    it('inserts entry after last href when file ends with newline', () => {
+    it('appends a root entry when the file ends with a newline', () => {
         const content = 'items:\n  - name: A\n    href: a.md\n';
         const tocUri = makeUri('/docs/toc.yaml');
-        const {edit, nameLine} = buildInsertEdit(
-            tocUri,
-            content,
-            '/docs/orphan.md',
-            '/docs/toc.yaml',
-        );
+        const {edit, nameLine} = makeInsert(tocUri, content, '/docs/orphan.md');
 
         expect(nameLine).toBe(3);
         expect(getInsertText(edit)).toBe("  - name: ''\n    href: orphan.md\n");
@@ -121,38 +124,103 @@ describe('buildInsertEdit', () => {
     it('prepends newline when file does not end with newline', () => {
         const content = 'items:\n  - name: A\n    href: a.md';
         const tocUri = makeUri('/docs/toc.yaml');
-        const {edit, nameLine} = buildInsertEdit(
-            tocUri,
-            content,
-            '/docs/orphan.md',
-            '/docs/toc.yaml',
-        );
+        const {edit, nameLine} = makeInsert(tocUri, content, '/docs/orphan.md');
 
         expect(nameLine).toBe(3);
         expect(getInsertText(edit)).toMatch(/^\n\s+- name: ''/);
     });
 
-    it('falls back to end of file when no href found', () => {
-        const content = 'title: Empty toc\n';
-        const tocUri = makeUri('/docs/toc.yaml');
-        const {nameLine} = buildInsertEdit(tocUri, content, '/docs/orphan.md', '/docs/toc.yaml');
-
-        expect(nameLine).toBeGreaterThanOrEqual(0);
-    });
-
-    it('uses detected indent from content', () => {
+    it('preserves the indentation of the items list', () => {
         const content = 'items:\n    - name: A\n      href: a.md\n';
         const tocUri = makeUri('/docs/toc.yaml');
-        const {edit} = buildInsertEdit(tocUri, content, '/docs/orphan.md', '/docs/toc.yaml');
+        const {edit} = makeInsert(tocUri, content, '/docs/orphan.md');
 
         expect(getInsertText(edit)).toContain('    - name:');
     });
+
+    it('appends a root item after the final section and before other root keys', () => {
+        const content = [
+            'navigation:',
+            '  header:',
+            '    leftItems:',
+            '      - text: Navigation',
+            'items:',
+            '  - name: Section',
+            '    items:',
+            '      - name: Nested page',
+            '        href: nested.md',
+            '        hidden: true',
+            '# Landing page',
+            'href: index.yaml',
+        ].join('\n');
+        const tocPath = '/docs/ru/toc.yaml';
+        const {edit, nameLine} = makeInsert(
+            makeUri(tocPath),
+            content,
+            '/docs/ru/share/shared-disks.md',
+        );
+        const updated = applyInsert(content, edit);
+
+        expect(updated).toBe(
+            content.replace(
+                '# Landing page',
+                "  - name: ''\n    href: share/shared-disks.md\n# Landing page",
+            ),
+        );
+        expect(nameLine).toBe(10);
+    });
+
+    it.each([
+        ['title: Docs\n', "title: Docs\nitems:\n  - name: ''\n    href: orphan.md\n"],
+        ['items: # comment\r\n', "items: # comment\r\n  - name: ''\r\n    href: orphan.md\r\n"],
+    ])('adds an item to %j', (content, expected) => {
+        const tocPath = '/docs/toc.yaml';
+        const {edit} = makeInsert(makeUri(tocPath), content, '/docs/orphan.md');
+
+        expect(applyInsert(content, edit)).toBe(expected);
+    });
+
+    it('adds a detectable href to an empty flow sequence', () => {
+        const content = 'items: [] # empty\n';
+        const tocUri = makeUri('/docs/toc.yaml');
+        const {edit, nameLine} = makeInsert(tocUri, content, '/docs/orphan.md', 'New page');
+        const updated = applyInsert(content, edit);
+        const lines = updated.split('\n');
+
+        expect(load(updated)).toEqual({items: [{name: 'New page', href: 'orphan.md'}]});
+        expect(updated).toContain('# empty');
+        expect(HREF_RE.exec(lines[nameLine + 1])?.[1]).toBe('orphan.md');
+        expect(lines[nameLine]).toContain('name:');
+    });
+
+    it('preserves the comment of the previous flow item', () => {
+        const content = 'items: [{name: Existing, href: page.md} # existing\n  ]\n';
+        const {edit} = makeInsert(makeUri('/docs/toc.yaml'), content, '/docs/orphan.md', 'New');
+        const updated = applyInsert(content, edit);
+
+        expect(updated).toContain('href: page.md} # existing\n');
+        expect(load(updated)).toEqual({
+            items: [
+                {name: 'Existing', href: 'page.md'},
+                {name: 'New', href: 'orphan.md'},
+            ],
+        });
+    });
+
+    it('skips an entry already present in the TOC', () => {
+        const content = 'items:\n  - name: Existing\n    href: orphan.md\n';
+
+        expect(
+            buildInsertEdit(makeUri('/docs/toc.yaml'), content, '/docs/orphan.md'),
+        ).toBeUndefined();
+    });
 });
 
-function makeDocument(path: string) {
+function makeDocument(path: string, text = '') {
     return {
         uri: {fsPath: path},
         languageId: 'markdown',
+        getText: () => text,
     } as unknown as vscode.TextDocument;
 }
 
@@ -236,20 +304,34 @@ describe('OrphanCodeActionProvider.provideCodeActions', () => {
         expect(actions[3].title).toBe('Add to toc.yaml (root)');
     });
 
-    it('add action has _tocPath and _orphanPath set', () => {
+    it.each([
+        ['# Схаред\n\nТекст', 'Схаред'],
+        [
+            "---\n# Metadata comment\n---\n```md\n# Example\n```\n# Storage: team's disks #\n",
+            "Storage: team's disks",
+        ],
+        ['## Section\nNo title', ''],
+    ])('uses the first Markdown H1 as the TOC name for %j', async (markdown, name) => {
+        const toc = 'items:\n  - name: Existing\n    href: page.md\n';
+
+        vi.mocked(workspace.openTextDocument).mockResolvedValueOnce(
+            makeDocument('/docs/toc.yaml', toc),
+        );
         const actions = provider.provideCodeActions(
-            makeDocument('/docs/orphan.md'),
+            makeDocument('/docs/share/shared-disks.md', markdown),
             {} as vscode.Range,
             makeContext(true),
         );
+        const action = await provider.resolveCodeAction(actions[1]);
 
-        const addAction = actions[1] as unknown as {
-            _tocPath: string;
-            _orphanPath: string;
-        };
-
-        expect(addAction._tocPath).toBe('/docs/toc.yaml');
-        expect(addAction._orphanPath).toBe('/docs/orphan.md');
+        assert(action.edit);
+        expect(load(applyInsert(toc, action.edit))).toEqual({
+            items: [
+                {name: 'Existing', href: 'page.md'},
+                {name, href: 'share/shared-disks.md'},
+            ],
+        });
+        expect(action.command?.arguments).toEqual(['/docs/toc.yaml', 3]);
     });
 
     it('open action has openToc command with toc path', () => {
