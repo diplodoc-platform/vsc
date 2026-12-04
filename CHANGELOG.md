@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.8.4](https://github.com/diplodoc-platform/vsc/compare/v1.8.3...v1.8.4) (2026-12-04)
+
+
+### Bug Fixes
+
+* add orphaned pages to the root TOC items ([#277](https://github.com/diplodoc-platform/vsc/issues/277)) ([2f15fbf](https://github.com/diplodoc-platform/vsc/commit/2f15fbf24b6a17c810b2d3251ef72f150ca3c14c))
+
 ## [1.8.3](https://github.com/diplodoc-platform/vsc/compare/v1.8.2...v1.8.3) (2026-12-01)
 
 
