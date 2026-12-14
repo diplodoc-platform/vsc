@@ -814,6 +814,8 @@ All webviews communicate with the extension host via `postMessage()`.
 | `openFile`     | `file`  | sidebar     | Open file in editor       |
 | `initProject`  | —       | sidebar     | Run `yfm init`            |
 
+Project initialization sets the project's URI as the terminal's `cwd` and runs a fixed `yfm init` command in a dedicated shell. The shell skips startup profiles so the interactive wizard starts in the project directory. Windows drive paths use `cmd.exe` with implicit current-directory command lookup disabled. Windows UNC paths use PowerShell to preserve the network directory.
+
 ## I18n System
 
 `src/i18n/` provides a minimal i18n framework for webview UIs.

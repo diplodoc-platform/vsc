@@ -3,6 +3,7 @@ import type {TocEditor} from '../toc-editor/editor';
 
 import * as vscode from 'vscode';
 import {exec} from 'child_process';
+import {win32} from 'path';
 
 import {t} from '../../i18n';
 import {getBaseHtml} from '../../ui/html';
@@ -189,16 +190,40 @@ export class Sidebar implements vscode.WebviewViewProvider {
 
                 return;
             } else {
-                this._runYfmInit(workspaceFolders[0].uri.fsPath);
+                this._runYfmInit(workspaceFolders[0].uri);
             }
         });
     }
 
-    private _runYfmInit(projectPath: string) {
-        const terminal = vscode.window.createTerminal('YFM Init');
+    private _runYfmInit(projectUri: vscode.Uri) {
+        const shell =
+            process.platform === 'win32'
+                ? this._getWindowsInitShell(projectUri.fsPath)
+                : {shellPath: '/bin/sh', shellArgs: ['-c', 'exec yfm init']};
+        const terminal = vscode.window.createTerminal({
+            ...shell,
+            name: 'YFM Init',
+            cwd: projectUri,
+        });
 
         terminal.show();
-        terminal.sendText(`cd "${projectPath}" && yfm init`);
+    }
+
+    private _getWindowsInitShell(projectPath: string): vscode.TerminalOptions {
+        const systemDir = win32.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32');
+
+        if (projectPath.startsWith('\\\\')) {
+            return {
+                shellPath: win32.join(systemDir, 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
+                shellArgs: ['-NoProfile', '-Command', 'yfm init'],
+            };
+        }
+
+        return {
+            shellPath: win32.join(systemDir, 'cmd.exe'),
+            shellArgs: '/d /c yfm init',
+            env: {NoDefaultCurrentDirectoryInExePath: '1'},
+        };
     }
 
     private async _openFile(relativePath: string) {
