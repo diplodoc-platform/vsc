@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.8.5](https://github.com/diplodoc-platform/vsc/compare/v1.8.4...v1.8.5) (2026-12-14)
+
+
+### Bug Fixes
+
+* set the working directory for project initialization ([#280](https://github.com/diplodoc-platform/vsc/issues/280)) ([d9530e8](https://github.com/diplodoc-platform/vsc/commit/d9530e8eaf3d116a6be6bb3ece41bc178c18a674))
+
 ## [1.8.4](https://github.com/diplodoc-platform/vsc/compare/v1.8.3...v1.8.4) (2026-12-04)
 
 
