@@ -189,16 +189,16 @@ export class Sidebar implements vscode.WebviewViewProvider {
 
                 return;
             } else {
-                this._runYfmInit(workspaceFolders[0].uri.fsPath);
+                this._runYfmInit(workspaceFolders[0].uri);
             }
         });
     }
 
-    private _runYfmInit(projectPath: string) {
-        const terminal = vscode.window.createTerminal('YFM Init');
+    private _runYfmInit(projectUri: vscode.Uri) {
+        const terminal = vscode.window.createTerminal({name: 'YFM Init', cwd: projectUri});
 
         terminal.show();
-        terminal.sendText(`cd "${projectPath}" && yfm init`);
+        terminal.sendText('yfm init');
     }
 
     private async _openFile(relativePath: string) {

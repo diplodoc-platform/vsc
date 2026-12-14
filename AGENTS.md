@@ -814,6 +814,8 @@ All webviews communicate with the extension host via `postMessage()`.
 | `openFile`     | `file`  | sidebar     | Open file in editor       |
 | `initProject`  | —       | sidebar     | Run `yfm init`            |
 
+Project initialization sets the project's URI as the terminal's `cwd` and sends a fixed `yfm init` command so the CLI can run its interactive wizard.
+
 ## I18n System
 
 `src/i18n/` provides a minimal i18n framework for webview UIs.
