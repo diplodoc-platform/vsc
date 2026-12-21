@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.8.6](https://github.com/diplodoc-platform/vsc/compare/v1.8.5...v1.8.6) (2026-12-21)
+
+
+### Bug Fixes
+
+* **deps:** Update @diplodoc/ajv@0.16.0 ([#282](https://github.com/diplodoc-platform/vsc/issues/282)) ([c30dc0c](https://github.com/diplodoc-platform/vsc/commit/c30dc0cd038fa9daaaad7ee8e8013aba516bd82e))
+
 ## [1.8.5](https://github.com/diplodoc-platform/vsc/compare/v1.8.4...v1.8.5) (2026-12-14)
 
 
