@@ -14,6 +14,10 @@ function getFileName(file: string) {
     return file.slice(file.lastIndexOf('/') + 1);
 }
 
+function renderFile(file: string) {
+    return <Text variant="body-2">{getFileName(file)}</Text>;
+}
+
 export function FilesList({fileName, files, onFileClick}: FilesListProps) {
     const filesMap = getFilesMap(fileName, files);
 
@@ -31,7 +35,7 @@ export function FilesList({fileName, files, onFileClick}: FilesListProps) {
                         size="s"
                         className={styles.filesItems}
                         items={files}
-                        getItemContent={(file) => <Text variant="body-2">{getFileName(file)}</Text>}
+                        getItemContent={renderFile}
                         getItemTextValue={getFileName}
                         onItemAction={onFileClick}
                     />

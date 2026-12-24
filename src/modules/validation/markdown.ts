@@ -10,7 +10,7 @@ import {IncludeCycleError} from '@diplodoc/transform/document';
 import defaultPlugins from '@diplodoc/transform/lib/plugins';
 import changelogPlugin from '@diplodoc/transform/lib/plugins/changelog';
 import checkboxPlugin from '@diplodoc/transform/lib/plugins/checkbox';
-import cutPlugin from '@diplodoc/transform/lib/plugins/cut';
+import {transform as cutPlugin} from '@diplodoc/cut-extension';
 import filePlugin from '@diplodoc/transform/lib/plugins/file';
 import imagesPlugin from '@diplodoc/transform/lib/plugins/images';
 import includesPlugin from '@diplodoc/transform/lib/plugins/includes';
@@ -84,7 +84,7 @@ const allPlugins = [
     ...defaultPlugins,
     changelogPlugin,
     checkboxPlugin,
-    cutPlugin,
+    cutPlugin({bundle: false, directiveSyntax: 'disabled'}),
     filePlugin,
     imagesPlugin,
     includesPlugin,

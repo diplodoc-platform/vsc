@@ -11,7 +11,7 @@ import {YfmHtmlBlock} from '@gravity-ui/markdown-editor-yfm-html-block-extension
 import {LatexExtension} from '@gravity-ui/markdown-editor-yfm-latex-extension';
 import {Mermaid} from '@gravity-ui/markdown-editor-yfm-mermaid-extension';
 import {YfmPageConstructorExtension} from '@gravity-ui/markdown-editor-yfm-page-constructor-extension';
-import {useCallback, useEffect, useRef, useState} from 'react';
+import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {flushSync} from 'react-dom';
 
 import {lang} from '../../i18n';
@@ -25,6 +25,7 @@ import {YfmImageReparse} from '../../extensions/yfm-image-reparse';
 import {YfmLinks} from '../../extensions/yfm-links';
 import {YfmLiquidInline} from '../../extensions/yfm-liquid-inline';
 import {YfmSerializer} from '../../extensions/yfm-serializer';
+import {createEditorSync} from '../editor-sync';
 import {isTrustedOrigin, resolveMediaSrc} from '../utils';
 
 interface EditorParams {
@@ -48,9 +49,7 @@ export function useEditor({setFileName, preset, mode}: EditorParams) {
         mode: MarkdownEditorMode;
         toolbarVisible: boolean;
     }>();
-    const lastContent = useRef('');
     const onReparse = useRef<() => void>(undefined);
-    const initial = useRef({value: '', markup: ''});
     const imageDirUriRef = useRef<string | undefined>(undefined);
 
     const resolveImageSrc = useCallback(
@@ -139,62 +138,17 @@ export function useEditor({setFileName, preset, mode}: EditorParams) {
 
     const uri = source?.uri;
     const editor = useMarkdownEditor(options, [uri]);
-    const rememberSource = useCallback(
-        (markup: string) => {
-            initial.current = {value: editor.getValue(), markup};
-            lastContent.current = markup;
-        },
-        [editor],
-    );
-
-    const readContent = useCallback(() => {
-        const value = editor.getValue();
-
-        return value === initial.current.value ? initial.current.markup : value;
-    }, [editor]);
-
-    const save = useCallback(() => {
-        const text = readContent();
-        const changed = text !== lastContent.current;
-
-        lastContent.current = text;
-        vscodeApi.postMessage({command: 'save', uri, text, changed});
-    }, [readContent, uri]);
+    const sync = useMemo(() => createEditorSync(editor, source, vscodeApi), [editor, source]);
 
     useEffect(() => {
-        let active = true;
-
-        onReparse.current = () => rememberSource(lastContent.current);
-
-        queueMicrotask(() => {
-            if (active) {
-                rememberSource(source?.markup ?? '');
-            }
-        });
-
-        function sendChange() {
-            queueMicrotask(() => {
-                if (!active) {
-                    return;
-                }
-
-                const text = readContent();
-
-                if (text !== lastContent.current) {
-                    lastContent.current = text;
-                    vscodeApi.postMessage({command: 'change', uri, text});
-                }
-            });
-        }
-
-        editor.on('change', sendChange);
+        onReparse.current = sync.rememberSource;
+        const unsubscribe = sync.subscribe();
 
         return () => {
-            active = false;
             onReparse.current = undefined;
-            editor.off('change', sendChange);
+            unsubscribe();
         };
-    }, [editor, uri, source, readContent, rememberSource]);
+    }, [sync]);
 
     useEffect(() => {
         function onMessage(event: MessageEvent) {
@@ -221,8 +175,7 @@ export function useEditor({setFileName, preset, mode}: EditorParams) {
                     return;
                 }
 
-                editor.replace(text ?? '');
-                rememberSource(text ?? '');
+                sync.replace(text ?? '');
             } else if (command === 'setMode' && mode) {
                 editor.setEditorMode(mode);
             }
@@ -231,11 +184,11 @@ export function useEditor({setFileName, preset, mode}: EditorParams) {
         window.addEventListener('message', onMessage);
 
         return () => window.removeEventListener('message', onMessage);
-    }, [editor, uri, setFileName, rememberSource]);
+    }, [editor, uri, setFileName, sync]);
 
     useEffect(() => {
         vscodeApi.postMessage({command: 'ready'});
     }, []);
 
-    return {editor, save};
+    return {editor, save: sync.save};
 }

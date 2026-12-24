@@ -21,7 +21,8 @@ export function openMdEditor(mdEditor: MdEditor) {
     });
 
     mdEditor.show();
-    mdEditor.syncFromEditor(editor);
+
+    return mdEditor.syncFromEditor(editor);
 }
 
 export function openTocEditor(tocEditor: TocEditor) {
@@ -34,7 +35,8 @@ export function openTocEditor(tocEditor: TocEditor) {
     telemetry.sendEvent(EVENTS.TOC_EDITOR_OPENED, {source: 'command'});
 
     tocEditor.show();
-    tocEditor.syncFromEditor(editor);
+
+    return tocEditor.syncFromEditor(editor);
 }
 
 export function insertBlock(type: ElementType) {

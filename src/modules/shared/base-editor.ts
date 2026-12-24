@@ -75,7 +75,7 @@ export abstract class BaseEditor {
             return;
         }
 
-        return this._syncDocument(document, true);
+        this._syncDocument(document, true).catch((error) => logger(String(error)));
     }
 
     protected async _syncDocument(document: vscode.TextDocument, onlyIfOpen = false) {
@@ -270,7 +270,7 @@ export abstract class BaseEditor {
         const editor = vscode.window.activeTextEditor;
 
         if (editor && this._canSync(editor)) {
-            this.syncFromEditor(editor);
+            this.syncFromEditor(editor).catch((error) => logger(String(error)));
         }
     }
 }

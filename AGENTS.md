@@ -769,7 +769,7 @@ replaces the mark's `toDOM` to emit an inline `style="color: …"` instead of th
 - **Whitespace preservation**: `_extractWhitespace()` strips leading/trailing whitespace before sending to webview, restores on write-back. This prevents WYSIWYG normalization from eating blank lines at file boundaries.
 - **Page-constructor wrapping**: YAML files with `blocks:` key are wrapped in `::: page-constructor ... :::` for the WYSIWYG editor, unwrapped on save.
 - **Mode configuration**: `diplodoc.editorMode` setting (`wysiwyg`/`markup`) is sent to webview on creation and on config change.
-- **Save handling**: The webview tracks the original markup and the initial editor value after image parsing. Ctrl+S without edits preserves the source. Markdown and TOC share the same write queue and save checks.
+- **Save handling**: `src/ui/editor-sync.ts` tracks the original markup and the initial editor value after image parsing. Ctrl+S without edits preserves the source. Markdown and TOC share the same write queue and save checks.
 
 ### TocEditor specifics
 
