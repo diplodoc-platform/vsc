@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.8.7](https://github.com/diplodoc-platform/vsc/compare/v1.8.6...v1.8.7) (2026-12-24)
+
+
+### Bug Fixes
+
+* avoid workspace-wide YAML reads during orphan detection ([#286](https://github.com/diplodoc-platform/vsc/issues/286)) ([5959531](https://github.com/diplodoc-platform/vsc/commit/59595311d7a2a3ec865fde637eb4320c10947071))
+
 ## [1.8.6](https://github.com/diplodoc-platform/vsc/compare/v1.8.5...v1.8.6) (2026-12-21)
 
 
