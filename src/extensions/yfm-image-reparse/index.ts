@@ -1,12 +1,9 @@
-import type {ExtensionAuto} from '@gravity-ui/markdown-editor';
+import type {ExtensionBuilder} from '@gravity-ui/markdown-editor/wysiwyg/core';
 import type {Node, NodeType} from '@gravity-ui/markdown-editor/pm/model';
 import type {EditorState, Transaction} from '@gravity-ui/markdown-editor/pm/state';
 
 import {Plugin, PluginKey} from '@gravity-ui/markdown-editor/pm/state';
-import {
-    ImgSizeAttr,
-    imageNodeName,
-} from '@gravity-ui/markdown-editor/extensions/yfm/ImgSize/const.js';
+import {ImgSizeAttr, imageNodeName} from '@gravity-ui/markdown-editor/wysiwyg/extensions/specs';
 
 import {findImageMatches} from './matches';
 import {matchLeadingAttrs} from './utils';
@@ -168,7 +165,7 @@ function buildFixupTransaction(state: EditorState) {
     return tr;
 }
 
-export const YfmImageReparse: ExtensionAuto = (builder) => {
+export function YfmImageReparse(builder: ExtensionBuilder, onReparse?: () => void) {
     builder.overrideNodeSpec(imageNodeName, (prev) => ({
         ...prev,
         attrs: {
@@ -181,6 +178,7 @@ export const YfmImageReparse: ExtensionAuto = (builder) => {
         () =>
             new Plugin<Set<string>>({
                 key,
+                filterTransaction: (tr) => !tr.docChanged || !tr.getMeta(FAILED_META),
                 state: {
                     init: () => new Set<string>(),
                     apply: (tr, failed) => {
@@ -197,19 +195,20 @@ export const YfmImageReparse: ExtensionAuto = (builder) => {
                     },
                 },
                 view: (editorView) => {
-                    const timerId = setTimeout(() => {
+                    queueMicrotask(() => {
+                        if (editorView.isDestroyed) {
+                            return;
+                        }
+
                         const tr = buildFixupTransaction(editorView.state);
 
                         if (tr) {
-                            editorView.dispatch(tr);
+                            editorView.dispatch(tr.setMeta('addToHistory', false));
+                            onReparse?.();
                         }
-                    }, 0);
+                    });
 
-                    return {
-                        destroy() {
-                            clearTimeout(timerId);
-                        },
-                    };
+                    return {};
                 },
                 appendTransaction: (trs, _oldState, newState) => {
                     if (trs.some((tr) => tr.getMeta(FAILED_META))) {
@@ -224,4 +223,4 @@ export const YfmImageReparse: ExtensionAuto = (builder) => {
                 },
             }),
     );
-};
+}

@@ -1,25 +1,21 @@
 import {MarkdownEditorView} from '@gravity-ui/markdown-editor';
-import {ThemeProvider, Toaster, ToasterProvider, configure} from '@gravity-ui/uikit';
+import {Provider, Toaster, ToasterProvider} from '@gravity-ui/uikit';
 import {useMemo, useState} from 'react';
 
 import {ErrorBoundary} from '../error/ErrorBoundary';
 import {useVscodeTheme} from '../useVscodeTheme';
 import {Header} from '../header/Header';
 import {useShortcuts} from '../shortcuts';
-import {useEditor, vscodeApi} from '../hooks/useEditor';
+import {useEditor} from '../hooks/useEditor';
 
 import styles from './TocEditor.module.scss';
-
-configure({
-    lang: (document.documentElement.lang || 'en') as 'ru' | 'en',
-});
 
 const toaster = new Toaster();
 
 function TocEditor() {
     const [fileName, setFileName] = useState<string>('');
 
-    const editor = useEditor({
+    const {editor, save} = useEditor({
         setFileName,
         mode: 'markup',
     });
@@ -30,10 +26,10 @@ function TocEditor() {
                 action: 'save',
                 key: 's',
                 cmdOrCtrl: true,
-                handler: () => vscodeApi.postMessage({command: 'save', text: editor.getValue()}),
+                handler: save,
             },
         ],
-        [editor],
+        [save],
     );
 
     useShortcuts(commands, editor);
@@ -42,7 +38,12 @@ function TocEditor() {
         <div className={styles.tocEditor}>
             <Header fileName={fileName} />
             <div className={styles.content}>
-                <MarkdownEditorView stickyToolbar autofocus editor={editor} />
+                <MarkdownEditorView
+                    stickyToolbar
+                    autofocus
+                    editor={editor}
+                    settings={['toolbar']}
+                />
             </div>
         </div>
     );
@@ -52,12 +53,12 @@ export function App() {
     const theme = useVscodeTheme();
 
     return (
-        <ThemeProvider theme={theme}>
+        <Provider theme={theme}>
             <ToasterProvider toaster={toaster}>
                 <ErrorBoundary>
                     <TocEditor />
                 </ErrorBoundary>
             </ToasterProvider>
-        </ThemeProvider>
+        </Provider>
     );
 }

@@ -1,4 +1,4 @@
-import type {ExtensionAuto} from '@gravity-ui/markdown-editor';
+import type {ExtensionAuto} from '@gravity-ui/markdown-editor/wysiwyg/core';
 import type {Mark, Node} from '@gravity-ui/markdown-editor/pm/model';
 
 const WRAPPED_LINK_MARKS = '__wrappedLinkMarks';

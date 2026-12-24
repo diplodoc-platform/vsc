@@ -37,7 +37,9 @@ function resolve(obj: Record<string, unknown>, key: string): string {
     return typeof current === 'string' ? current : key;
 }
 
-const messages = locales[detectLang()] as Record<string, unknown>;
+export const lang = detectLang();
+
+const messages = locales[lang] as Record<string, unknown>;
 const fallback = locales.en as Record<string, unknown>;
 
 export function t(key: I18nKey): string {

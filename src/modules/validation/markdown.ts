@@ -1,11 +1,12 @@
 import type {PluginMessage, ValidationMessage, YfmLintError} from './types';
-import type MarkdownIt from 'markdown-it';
+import type {MarkdownIt} from 'markdown-it';
 import type {TextDocument} from 'vscode';
 
 import * as vscode from 'vscode';
 import * as path from 'path';
 import {readFileSync} from 'fs';
 import {yfmlint} from '@diplodoc/yfmlint';
+import {IncludeCycleError} from '@diplodoc/transform/document';
 import defaultPlugins from '@diplodoc/transform/lib/plugins';
 import changelogPlugin from '@diplodoc/transform/lib/plugins/changelog';
 import checkboxPlugin from '@diplodoc/transform/lib/plugins/checkbox';
@@ -93,6 +94,13 @@ const allPlugins = [
 function collectTransformMessages(filePath: string) {
     const messages: PluginMessage[] = [];
     let sourcePath = filePath;
+    let pendingFile: {path: string; messageCount: number} | undefined;
+
+    function prepareReferencedFile(path: string) {
+        pendingFile = {path, messageCount: messages.length};
+
+        return {};
+    }
 
     function trackSource(md: MarkdownIt) {
         const parse = md.parse.bind(md);
@@ -101,12 +109,29 @@ function collectTransformMessages(filePath: string) {
             const previousSource = sourcePath;
             const parseSource: unknown = env?.path;
 
+            if (pendingFile && pendingFile.path === parseSource) {
+                messages.length = pendingFile.messageCount;
+            }
+
+            pendingFile = undefined;
+
             if (typeof parseSource === 'string' && parseSource) {
                 sourcePath = parseSource;
             }
 
+            const messageCount = messages.length;
+
             try {
                 return parse(markdown, env);
+            } catch (error) {
+                if (!(error instanceof IncludeCycleError)) {
+                    throw error;
+                }
+
+                messages.length = messageCount;
+                capture('error', error.message);
+
+                return [];
             } finally {
                 sourcePath = previousSource;
             }
@@ -121,6 +146,7 @@ function collectTransformMessages(filePath: string) {
 
     return {
         messages,
+        prepareReferencedFile,
         trackSource,
         log: {
             error: (message: string) => capture('error', message),
@@ -161,6 +187,9 @@ export async function validateMarkdown(
             path: filePath,
             root,
             extractTitle: true,
+            deprecationWarnings: false,
+            inheritVars: false,
+            getVarsPerFile: transform.prepareReferencedFile,
             needSkipLinkFn,
             svgInline: {enabled: false},
             log: transform.log,

@@ -104,14 +104,34 @@ describe('validateMarkdown', () => {
             },
         );
 
+        it.each(['source.md', 'target.md'])(
+            'keeps local diagnostics when an include cycle returns to %s',
+            async (backlink) => {
+                const source = join(root, 'source.md');
+                const text = '# Source\n\n{% include [Target](target.md) %}\n\n[Bad](missing.md)\n';
+                writeFileSync(source, text);
+                writeFileSync(join(root, 'target.md'), `{% include [Back](${backlink}) %}\n`);
+
+                const diagnostics = await validateMarkdown(createDocument(text, source) as never);
+
+                expect(diagnostics.map(({range}) => range.start.line).sort()).toEqual(
+                    backlink === 'source.md' ? [2, 4] : [4],
+                );
+            },
+        );
+
         it('keeps the warning about a missing title on the referencing link', async () => {
-            writeFileSync(join(root, 'target.md'), 'Page without a heading.\n');
+            writeFileSync(
+                join(root, 'target.md'),
+                '{% if false %}\n\n# Hidden\n\n{% endif %}\n\n{{missing}}\n',
+            );
 
             const text = '# Source\n\n[{#T}](target.md)\n';
             const diagnostics = await validateMarkdown(
                 createDocument(text, join(root, 'source.md')) as never,
             );
 
+            expect(diagnostics).toHaveLength(1);
             expect(
                 diagnostics
                     .filter(({message}) =>

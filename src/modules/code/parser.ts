@@ -1,5 +1,4 @@
-import type StateInline from 'markdown-it/lib/rules_inline/state_inline';
-import type Token from 'markdown-it/lib/token';
+import type {StateInline, Token} from 'markdown-it';
 
 import MarkdownIt from 'markdown-it';
 
@@ -310,11 +309,11 @@ function appendTableDirectives(token: Token, row: TableRowSource, result: CodeDi
     const cellEnd = row.delimiters[row.delimiter] ?? row.text.length;
 
     for (const child of token.children ?? []) {
-        if (child.type !== 'code_directive') {
+        if (child.type !== 'code_directive' || typeof child.meta?.start !== 'number') {
             continue;
         }
 
-        const offset = start + (child.meta.start as number);
+        const offset = start + child.meta.start;
         const column = row.columns[offset];
         const normalizedEnd = child.content.endsWith('%}')
             ? offset + child.content.length
@@ -346,11 +345,11 @@ function appendMappedDirectives(
     let lineStart = 0;
 
     for (const child of token.children ?? []) {
-        if (child.type !== 'code_directive') {
+        if (child.type !== 'code_directive' || typeof child.meta?.start !== 'number') {
             continue;
         }
 
-        const start = child.meta.start as number;
+        const start = child.meta.start;
 
         while (lineStart + inlineLines[line].length < start) {
             lineStart += inlineLines[line++].length + 1;

@@ -1,9 +1,9 @@
-import type {ExtensionAuto} from '@gravity-ui/markdown-editor';
+import type {ExtensionAuto} from '@gravity-ui/markdown-editor/wysiwyg/core';
 
 import {describe, expect, it} from 'vitest';
-import {ExtensionsManager} from '@gravity-ui/markdown-editor/core';
+import {ExtensionsManager} from '@gravity-ui/markdown-editor/wysiwyg/core';
 import {EditorState} from '@gravity-ui/markdown-editor/pm/state';
-import {YfmSpecsPreset} from '@gravity-ui/markdown-editor/_/presets/yfm-specs.js';
+import {YfmSpecsPreset} from '@gravity-ui/markdown-editor/_/wysiwyg/presets/yfm-specs.js';
 
 import {YfmImageReparse} from '.';
 
@@ -155,6 +155,18 @@ describe('YfmImageReparse', () => {
 
         expect(collectImages(state)).toHaveLength(0);
         expect(state.doc.textContent).toBe('plain ![alt](x.png)');
+    });
+
+    it('keeps the original node when a failed preview would discard image attributes', () => {
+        const initial = createState(createManager());
+        const state = initial.apply(initial.tr.insertText('![alt](bad.png){width=600}', 1));
+        const [image] = collectImages(state);
+
+        const fallback = state.tr
+            .insertText('![alt](bad.png)', image.pos, image.pos + 1)
+            .setMeta('image-load-failed', 'bad.png');
+
+        expect(state.apply(fallback).doc.eq(state.doc)).toBe(true);
     });
 
     it('skips images whose src failed to load', () => {

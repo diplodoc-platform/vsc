@@ -1,9 +1,12 @@
-import type {ExtensionAuto} from '@gravity-ui/markdown-editor';
+import type {ExtensionAuto} from '@gravity-ui/markdown-editor/wysiwyg/core';
 
 import {describe, expect, it} from 'vitest';
-import {ExtensionsManager} from '@gravity-ui/markdown-editor/core';
-import {YfmSpecsPreset} from '@gravity-ui/markdown-editor/_/presets/yfm-specs.js';
+import {ExtensionsManager} from '@gravity-ui/markdown-editor/wysiwyg/core';
+import {YfmSpecsPreset} from '@gravity-ui/markdown-editor/_/wysiwyg/presets/yfm-specs.js';
 
+import {YfmComment} from './yfm-comment';
+import {YfmInclude} from './yfm-include';
+import {YfmFrontmatter} from './yfm-frontmatter';
 import {YfmImageReparse} from './yfm-image-reparse';
 import {YfmLinks} from './yfm-links';
 import {YfmLiquidInline} from './yfm-liquid-inline';
@@ -19,6 +22,9 @@ const SERIALIZER_OPTIONS = {
 function createManager() {
     const extensions: ExtensionAuto = (builder) => {
         builder.use(YfmSpecsPreset, {});
+        builder.use(YfmComment);
+        builder.use(YfmInclude);
+        builder.use(YfmFrontmatter);
         builder.use(YfmDirective);
         builder.use(YfmLiquidInline);
         builder.use(YfmTables);
@@ -45,6 +51,69 @@ function serializeDoc(docJson: object): string {
 
     return serializer.serialize(doc, SERIALIZER_OPTIONS);
 }
+
+describe('roundtrip: custom YFM nodes', () => {
+    it('keeps block boundaries and inline Liquid intact', () => {
+        const source = [
+            '---\ntitle: "A: B"\n---',
+            '[//]: # (A comment)',
+            '{% include [Title](./folder/a_b.md) %}',
+            '::: custom param="x"\nfirst\nsecond\n:::',
+            '{% if a == "b" %}',
+            'Before {% if c %}inside{% endif %} after',
+            '{% endif %}',
+            'Following paragraph',
+        ].join('\n\n');
+        const {markupParser, serializer} = createManager();
+        const doc = markupParser.parse(source);
+
+        const nodes: string[] = [];
+
+        doc.descendants((node) => {
+            if (!node.isText) {
+                nodes.push(node.type.name);
+            }
+        });
+
+        expect(nodes).toEqual([
+            'yfm-frontmatter',
+            'yfm-comment',
+            'yfm-include',
+            'yfm-directive',
+            'yfm-liquid-tag',
+            'paragraph',
+            'yfm-liquid-inline',
+            'yfm-liquid-inline',
+            'yfm-liquid-tag',
+            'paragraph',
+        ]);
+        expect(serializer.serialize(doc, SERIALIZER_OPTIONS)).toBe(source);
+    });
+});
+
+describe('roundtrip: cuts', () => {
+    it.each(['', '```js\n\n```\n\n'])('preserves empty content inside a cut: %s', (body) => {
+        const source = `{% cut "Title" %}\n\n${body}{% endcut %}`;
+
+        expect(roundtrip(source)).toBe(source);
+    });
+});
+
+describe('roundtrip: notes', () => {
+    it('uses the default title only when the author omitted it', () => {
+        const note = '{% note warning %}\n\nBody\n\n{% endnote %}';
+        const empty = note.replace('warning', 'warning ""');
+
+        expect(roundtrip(note)).toBe(note.replace('warning', 'warning "Warning"'));
+        expect(roundtrip(empty)).toBe(empty);
+    });
+
+    it.each(['', '{% cut "" %}\n\n{% endcut %}\n\n'])('keeps note content: %s', (body) => {
+        const source = `{% note info "A" %}\n\n${body}{% endnote %}`;
+
+        expect(roundtrip(source)).toBe(source);
+    });
+});
 
 describe('roundtrip: code directives', () => {
     it('preserves arguments, quotes and following content without looking for endcode', () => {
@@ -105,7 +174,15 @@ describe('roundtrip: liquid variables through the save pipeline', () => {
     });
 });
 
-describe('roundtrip: radio tabs', () => {
+describe('roundtrip: tabs', () => {
+    it.each(['', ' radio'])('keeps only explicit groups for tabs%s', (variant) => {
+        const source = ['', ' group=defaultTabsGroup-01234abc']
+            .map((group) => `{% list tabs${variant}${group} %}\n\n- A\n\n  Body\n\n{% endlist %}`)
+            .join('\n\n');
+
+        expect(roundtrip(source)).toBe(source);
+    });
+
     it('keeps radio tabs structure and content', () => {
         const src = [
             '{% list tabs radio %}',

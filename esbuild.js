@@ -58,12 +58,6 @@ const nodeShims = {
     },
 };
 
-// Force every bare-module import to resolve to a single physical copy, so shared
-// singletons stay unique: React/@gravity-ui/uikit contexts, and prosemirror-state
-// PluginKeys (two copies produce "Adding different instances of a keyed plugin").
-// First prefer VSC's own node_modules; for packages absent there (the library's
-// pnpm transitive deps, e.g. prosemirror-*), resolve them from the library so all
-// importers share one copy. pluginData.deduped guards against infinite recursion.
 const localLibDir = path.resolve(__dirname, '..', '..', 'markdown-editor', 'packages', 'editor');
 
 // ProseMirror packages expose separate esm (index.js) and cjs (index.cjs) entries.
@@ -84,7 +78,7 @@ for (const pkg of [
     'prosemirror-schema-list',
 ]) {
     try {
-        const cjs = require.resolve(pkg, {paths: [localLibDir]});
+        const cjs = require.resolve(pkg, {paths: [__dirname, localLibDir]});
         const esm = cjs.replace(/\.cjs$/, '.js');
         prosemirrorAlias[pkg] = fs.existsSync(esm) ? esm : cjs;
     } catch {
@@ -95,8 +89,13 @@ for (const pkg of [
 const dedupeLibraryDeps = {
     name: 'dedupe-library-deps',
     setup(build) {
-        build.onResolve({filter: /^[^./]/}, async (args) => {
-            if (args.pluginData?.deduped) return;
+        const filter =
+            /^(react(-dom)?|@gravity-ui\/(uikit|markdown-editor)|prosemirror-[^/]+|@codemirror\/[^/]+|@lezer\/[^/]+|sanitize-html)(\/|$)/;
+
+        build.onResolve({filter}, async (args) => {
+            if (args.pluginData?.deduped) {
+                return;
+            }
 
             const fromVsc = await build.resolve(args.path, {
                 resolveDir: __dirname,
@@ -148,12 +147,6 @@ const yamlServerFixes = {
 const pageConstructorFixes = {
     name: 'page-constructor-fixes',
     setup(build) {
-        // @gravity-ui/markdown-editor/pm/* subpaths need .js extension for esbuild
-        build.onResolve({filter: /^@gravity-ui\/markdown-editor\/pm\//}, (args) => {
-            const resolved = args.path.endsWith('.js') ? args.path : args.path + '.js';
-            return {path: require.resolve(resolved)};
-        });
-
         // @gravity-ui/page-constructor CSS uses webpack-style ~ prefix
         build.onResolve({filter: /^~@diplodoc\/transform/}, (args) => {
             const bare = args.path.replace(/^~/, '');

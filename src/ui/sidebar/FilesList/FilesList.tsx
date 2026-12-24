@@ -10,6 +10,10 @@ interface FilesListProps {
     onFileClick: (file: string) => void;
 }
 
+function getFileName(file: string) {
+    return file.slice(file.lastIndexOf('/') + 1);
+}
+
 export function FilesList({fileName, files, onFileClick}: FilesListProps) {
     const filesMap = getFilesMap(fileName, files);
 
@@ -23,15 +27,13 @@ export function FilesList({fileName, files, onFileClick}: FilesListProps) {
                         </Text>
                     )}
                     <List
-                        itemClassName={styles.fileItem}
-                        itemsClassName={styles.filesItems}
+                        aria-label={dir || '/'}
+                        size="s"
+                        className={styles.filesItems}
                         items={files}
-                        renderItem={(file: string) => (
-                            <Text variant="body-2">{file.split('/').pop()}</Text>
-                        )}
-                        virtualized={false}
-                        onItemClick={(file: string) => onFileClick(file)}
-                        filterable={false}
+                        getItemContent={(file) => <Text variant="body-2">{getFileName(file)}</Text>}
+                        getItemTextValue={getFileName}
+                        onItemAction={onFileClick}
                     />
                 </div>
             ))}

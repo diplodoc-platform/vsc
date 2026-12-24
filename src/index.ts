@@ -116,16 +116,9 @@ export async function activate(context: vscode.ExtensionContext) {
 
     context.subscriptions.push(
         vscode.workspace.onDidChangeTextDocument((event) => {
-            const activeEditor = vscode.window.activeTextEditor;
-
-            if (
-                activeEditor &&
-                event.document === activeEditor.document &&
-                (event.document.languageId === 'markdown' || isBlocksYaml(event.document))
-            ) {
-                if (!mdEditor.isUpdatingFromWebview) {
-                    mdEditor.syncFromEditor(activeEditor);
-                }
+            if (event.contentChanges.length) {
+                mdEditor.syncIfOpen(event.document);
+                tocEditor.syncIfOpen(event.document);
             }
         }),
     );

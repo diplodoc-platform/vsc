@@ -1,4 +1,4 @@
-import {nodeTypeFactory} from '@gravity-ui/markdown-editor';
+import {nodeTypeFactory} from '@gravity-ui/markdown-editor/wysiwyg/utils';
 
 export const yfmFrontmatterNodeName = 'yfm-frontmatter';
 export {yfmFrontmatterTokenName} from './plugin';

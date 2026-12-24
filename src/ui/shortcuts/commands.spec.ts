@@ -255,15 +255,20 @@ describe('editorShortcuts', () => {
         expect(insertAtCursor).toHaveBeenCalledWith(editor, '@[]()');
     });
 
-    it('does not insert comment in wysiwyg mode', () => {
+    it('runs comment action in wysiwyg mode', () => {
+        const run = vi.fn();
         const editor = {
             currentMode: 'wysiwyg',
             focus: vi.fn(),
+            actions: {
+                createYfmComment: {run},
+            },
         };
 
         findShortcut('insertComment').handler(editor as never);
 
         expect(editor.focus).toHaveBeenCalledOnce();
+        expect(run).toHaveBeenCalledOnce();
         expect(insertAtCursor).not.toHaveBeenCalled();
     });
 

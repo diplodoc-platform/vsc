@@ -1,4 +1,4 @@
-import MarkdownIt from 'markdown-it';
+import MarkdownIt, {type Token} from 'markdown-it';
 import {describe, expect, it} from 'vitest';
 
 import {yfmDirectivePlugin} from './plugin';
@@ -12,11 +12,11 @@ function createMd() {
     return md;
 }
 
-function findToken(tokens: MarkdownIt.Token[], name: string) {
+function findToken(tokens: Token[], name: string) {
     return tokens.find((t) => t.type === name);
 }
 
-function findAllTokens(tokens: MarkdownIt.Token[], name: string) {
+function findAllTokens(tokens: Token[], name: string) {
     return tokens.filter((t) => t.type === name);
 }
 

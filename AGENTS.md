@@ -133,24 +133,25 @@ Entry: `src/index.ts` → `build/index.js` (~8 MB bundled)
 
 Three separate bundles: `md-editor`, `toc-editor`, `sidebar`.
 
-- React 18 + @gravity-ui/uikit
+- React 19, @gravity-ui/uikit 8 and @gravity-ui/markdown-editor 16
 - Node APIs shimmed via `nodeShims` plugin (fs/path/process → empty, punycode/url → browser polyfills)
 - Assets (images, fonts) embedded as data URLs
 - SCSS with CSS modules support
+- Resolve React, UIKit, editor state packages and sanitize-html from the extension to keep shared instances. Other imports use the version resolved for their importer.
 
 #### Markdown Editor Extensions (WYSIWYG)
 
 The editor (`useEditor` hook) configures the following extensions:
 
 - `md: {html: true}` — enables built-in `Html` extension (inline HTML like `<span>`, `<br>` is preserved without escaping)
-- `YfmHtmlBlock` (`@diplodoc/html-extension`) — `::: html ... :::` directive blocks rendered in sandboxed iframes
+- `YfmHtmlBlock` with `htmlBlockDefaultSanitizer` from `@diplodoc/html-extension` — `::: html ... :::` directive blocks sanitized before rendering in preview iframes
 - `YfmPageConstructorExtension` — `::: page-constructor ... :::` blocks
 - `YfmInclude` (custom, `src/extensions/yfm-include/`) — `{% include []() %}` blocks without escaping
 - `YfmFrontmatter` (custom, `src/extensions/yfm-frontmatter/`) — `---` YAML frontmatter blocks without escaping
 - `YfmDirective` (custom, `src/extensions/yfm-directive/`) — generic passthrough for any `:::` directive block not handled by other extensions (e.g. `::: no-translate`, `::: custom-block`). Preserves content without escaping. Directive name stored in `token.info` / `node.attrs.directiveName`. Also registers `yfmLiquidTagBlockRule` for `{% %}` Liquid tags (see Liquid Syntax Support section).
-- `Math`, `Mermaid` — LaTeX and diagram support
+- `LatexExtension`, `Mermaid` — LaTeX and diagram support
 
-Toolbar includes `wYfmHtmlBlockItemData` and `wYfmPageConstructorItemData` in the command menu.
+Editor 16 registers a custom node with `addNodeSpec`, `addMarkdownTokenParserSpec` and `addNodeSerializerSpec`. Declare custom actions in `src/extensions/actions.d.ts`. HTML, Page Constructor, LaTeX and Mermaid use separate `@gravity-ui/markdown-editor-yfm-*-extension` packages. `MdEditor.tsx` extends the YFM `toolbarsPreset` for the main toolbar and slash menu.
 
 #### YAML Page-Constructor Editor
 
@@ -362,10 +363,7 @@ These come via `pluginOptions.log` callbacks — **not** via the global `@diplod
 
 Markdown validation resolves Liquid in image paths using `.yfm` variables, the selected `varsPreset`, and inherited `presets.yaml` files. The image plugin receives the substituted path when it resolves to a local file or an external image URL. Unresolved variables and missing files keep the diagnostic on the original Markdown path.
 
-Messages from `@diplodoc/transform/lib/liquid/` (conditions, cycles, substitutions) go through the **global** `log_1.log` and are **NOT captured** by our `pluginOptions.log`:
-
-- `Condition block must be closed`, `If/For block must be opened before close`, `For block must be closed`
-- `Incorrect syntax in if condition`, `Variable {name} not found`
+Transform 5 sends Liquid diagnostics from referenced files to `pluginOptions.log` before parsing those files. `collectTransformMessages` records the message count in `getVarsPerFile` and removes those diagnostics when the referenced file enters `md.parse`. Link and include errors in the referring document stay visible.
 
 **Important**: `@diplodoc/tabs-extension` and `@diplodoc/cut-extension` (current versions) do **not** emit any `log.error/warn` messages. Only the legacy `cut` plugin (via `nestedCloseTokenIdxFactory` in `@diplodoc/transform/lib/plugins/utils.js`) does.
 
@@ -761,23 +759,21 @@ replaces the mark's `toDOM` to emit an inline `style="color: …"` instead of th
 
 1. `show()` → reveal existing panel or create new one → sync active editor
 2. `showFile(uri, column)` → open document → create/reveal panel → sync
-3. `syncFromEditor(editor)` → read text → postMessage to webview
-4. `_applyToDocument(text)` → WorkspaceEdit → replace full document range
+3. `syncFromEditor(editor)` sends the document URI and text to the webview. Switching files and refreshing externally edited content wait for pending writes. A URI change creates a new editor history. The host ignores edits and saves from stale URIs.
+4. `_applyToDocument` returns the unchanged or successfully edited document for saving. An unchanged save may retry a rejected write only for the same document, version and text.
 5. `_createPanel()` → WebviewPanel with CSP, icon, event handlers
-6. `_setupWebview()` → set HTML, register message handler
+6. `_setupWebview()` → set HTML, register message handler. On `ready`, resend the current document so a second open during startup cannot restore the first file.
 
 ### MdEditor specifics
 
 - **Whitespace preservation**: `_extractWhitespace()` strips leading/trailing whitespace before sending to webview, restores on write-back. This prevents WYSIWYG normalization from eating blank lines at file boundaries.
 - **Page-constructor wrapping**: YAML files with `blocks:` key are wrapped in `::: page-constructor ... :::` for the WYSIWYG editor, unwrapped on save.
-- **Pending sync**: New panels get a `_pendingSync` that fires on `ready` message from webview (avoids race condition where postMessage arrives before webview scripts load).
 - **Mode configuration**: `diplodoc.editorMode` setting (`wysiwyg`/`markup`) is sent to webview on creation and on config change.
-- **Save handling**: Webview can send `save` command (Ctrl+S in editor) → applies text + saves document.
+- **Save handling**: The webview tracks the original markup and the initial editor value after image parsing. Ctrl+S without edits preserves the source. Markdown and TOC share the same write queue and save checks.
 
 ### TocEditor specifics
 
-- Simpler: no whitespace extraction, no page-constructor wrapping, no pending sync
-- No `ready` handshake — sends content immediately after panel creation (potential message loss on first open if webview not ready)
+- On `save`, apply the supplied YAML and save the resulting document.
 - No mode toggle — always in markup mode
 
 ### Webview HTML
@@ -796,7 +792,7 @@ All webviews communicate with the extension host via `postMessage()`.
 
 | Command      | Fields             | Used by   | Description                           |
 | ------------ | ------------------ | --------- | ------------------------------------- |
-| `setContent` | `text`, `fileName` | all       | Replace editor content                |
+| `setContent` | `uri`, `text`, `fileName` | all editors | Replace editor content                |
 | `setFiles`   | `files`            | sidebar   | Update file list                      |
 | `setMode`    | `mode`             | md-editor | Switch wysiwyg/markup mode            |
 | `action`     | `action`           | md-editor | Trigger editor action (insert blocks) |
@@ -805,9 +801,9 @@ All webviews communicate with the extension host via `postMessage()`.
 
 | Command        | Fields  | Used by     | Description               |
 | -------------- | ------- | ----------- | ------------------------- |
-| `ready`        | —       | md-editor   | Webview scripts loaded    |
-| `change`       | `text`  | all editors | Content changed by user   |
-| `save`         | `text?` | md-editor   | Save requested (Ctrl+S)   |
+| `ready`        | —       | all editors | Webview scripts loaded    |
+| `change`       | `uri`, `text` | all editors | Content changed by user   |
+| `save`         | `uri`, `text`, `changed` | all editors | Save requested (Ctrl+S)   |
 | `requestFiles` | —       | sidebar     | Request file list refresh |
 | `openFile`     | `file`  | sidebar     | Open file in editor       |
 | `initProject`  | —       | sidebar     | Run `yfm init`            |
@@ -832,13 +828,7 @@ Project initialization sets the project's URI as the terminal's `cwd` and runs a
 - Reads `data-vscode-theme-kind` attribute from `document.body`
 - `vscode-dark` and `vscode-high-contrast` → `'dark'`; everything else → `'light'`
 - Watches for attribute changes via `MutationObserver` (updates when user switches theme)
-- Used by all webviews to set Gravity UI theme (`<ThemeProvider theme={theme}>`)
-
-## Known Issues
-
-1. **`commands.ts:23`**: `editor.document.fileName === 'toc.yaml'` — `fileName` returns full path, never matches. TOC editor guard broken. Should use `.endsWith()`.
-2. **`index.ts:99`**: Same bug — `onDidChangeActiveTextEditor` sync for TOC editor never fires.
-3. **`ui/shortcuts/commands.ts`**: All WYSIWYG shortcuts use `(editor as any).actions?.X?.run()` — fragile, breaks silently if @gravity-ui API changes.
+- Used by all webviews to set Gravity UI theme (`<Provider theme={theme}>`)
 
 ## Common Tasks
 
