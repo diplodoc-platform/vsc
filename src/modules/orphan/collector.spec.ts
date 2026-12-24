@@ -1,7 +1,7 @@
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 import * as vscode from 'vscode';
 
-import {collectBlocksYamlFiles, collectReferencedFiles} from './collector';
+import {collectBlocksYamlFiles, collectReferencedFiles, readBlocksYaml} from './collector';
 
 const findFilesMock = vi.mocked(vscode.workspace.findFiles);
 const readFileMock = vi.mocked(vscode.workspace.fs.readFile);
@@ -215,7 +215,7 @@ describe('collectBlocksYamlFiles', () => {
 
         const result = await collectBlocksYamlFiles();
 
-        expect(result.has('/docs/pc.yaml')).toBe(true);
+        expect(result.map((uri) => uri.fsPath)).toEqual(['/docs/pc.yaml']);
     });
 
     it('skips yaml files without blocks: key', async () => {
@@ -226,7 +226,7 @@ describe('collectBlocksYamlFiles', () => {
 
         const result = await collectBlocksYamlFiles();
 
-        expect(result.size).toBe(0);
+        expect(result).toHaveLength(0);
     });
 
     it('skips toc.yaml, presets.yaml, redirects.yaml, theme.yaml', async () => {
@@ -235,6 +235,7 @@ describe('collectBlocksYamlFiles', () => {
             makeUri('/docs/presets.yaml'),
             makeUri('/docs/redirects.yaml'),
             makeUri('/docs/theme.yaml'),
+            makeUri('/docs/toc-api.yaml'),
         ]);
         mockFiles({
             '/docs/toc.yaml': 'blocks:\n  - type: test',
@@ -245,18 +246,20 @@ describe('collectBlocksYamlFiles', () => {
 
         const result = await collectBlocksYamlFiles();
 
-        expect(result.size).toBe(0);
+        expect(result).toHaveLength(0);
+        expect(readFileMock).not.toHaveBeenCalled();
     });
 
     it('skips hidden yaml files (starting with dot)', async () => {
-        findFilesMock.mockResolvedValue([makeUri('/docs/.yfm')]);
+        findFilesMock.mockResolvedValue([makeUri('/docs/.hidden.yaml')]);
         mockFiles({
             '/docs/.yfm': 'blocks:\n  - type: test',
         });
 
         const result = await collectBlocksYamlFiles();
 
-        expect(result.size).toBe(0);
+        expect(result).toHaveLength(0);
+        expect(readFileMock).not.toHaveBeenCalled();
     });
 
     it('returns empty set when no yaml files found', async () => {
@@ -264,6 +267,52 @@ describe('collectBlocksYamlFiles', () => {
 
         const result = await collectBlocksYamlFiles();
 
-        expect(result.size).toBe(0);
+        expect(result).toHaveLength(0);
+    });
+
+    it('shares the read limit between the sidebar and Explorer and recovers after errors', async () => {
+        const files = Array.from({length: 100}, (_, i) => makeUri(`/docs/${i}.yaml`));
+        findFilesMock.mockResolvedValue(files);
+        let active = 0;
+        let peak = 0;
+        readFileMock.mockImplementation(async (file) => {
+            peak = Math.max(peak, ++active);
+            await Promise.resolve();
+            active--;
+            if (file === files[0]) {
+                throw new Error('Busy');
+            }
+            return textToBytes('blocks: []');
+        });
+
+        const [pages] = await Promise.all([
+            collectBlocksYamlFiles(),
+            ...files.map((file) => readBlocksYaml(file)),
+        ]);
+        expect(peak).toBeLessThanOrEqual(16);
+        expect(pages).toHaveLength(99);
+        expect(readFileMock).toHaveBeenCalledTimes(200);
+    });
+
+    it('stops taking new files when cancelled', async () => {
+        const files = Array.from({length: 1000}, (_, i) => makeUri(`/docs/${i}.yaml`));
+        findFilesMock.mockResolvedValue(files);
+        let cancelled = false;
+        const token = {
+            get isCancellationRequested() {
+                return cancelled;
+            },
+        } as vscode.CancellationToken;
+
+        readFileMock.mockImplementation(async () => {
+            await Promise.resolve();
+            cancelled = true;
+            return textToBytes('blocks: []');
+        });
+
+        await collectBlocksYamlFiles(token);
+
+        expect(readFileMock.mock.calls.length).toBeGreaterThan(0);
+        expect(readFileMock.mock.calls.length).toBeLessThanOrEqual(16);
     });
 });

@@ -1,7 +1,14 @@
 import * as vscode from 'vscode';
 
-import {isExternalUrl} from '../../utils';
-import {getExcludePattern} from '../utils';
+import {hasBlocks, isExternalUrl, isPageYamlCandidate} from '../../utils';
+import {
+    getExcludePattern,
+    getVscConfig,
+    isFileExcluded,
+    isInExcludedDir,
+    isIncluded,
+    isYfmFile,
+} from '../utils';
 
 import {HREF_RE, INCLUDE_INLINE_PATH_RE, INCLUDE_PATH_RE, MD_INCLUDE_RE} from './constants';
 
@@ -109,15 +116,14 @@ async function collectFromMdIncludes(
     }
 }
 
-const BLOCKS_RE = /^\s*blocks\s*:/m;
-
-export async function collectReferencedFiles(): Promise<Set<string>> {
+export async function collectReferencedFiles(
+    visitedTocs = new Set<string>(),
+): Promise<Set<string>> {
     const referenced = new Set<string>();
     const tocUris = await vscode.workspace.findFiles(
         '**/{toc.yaml,toc-*.yaml}',
         getExcludePattern(),
     );
-    const visitedTocs = new Set<string>();
 
     for (const tocUri of tocUris) {
         await collectFromToc(tocUri, referenced, visitedTocs);
@@ -133,30 +139,78 @@ export async function collectReferencedFiles(): Promise<Set<string>> {
     return referenced;
 }
 
-export async function collectBlocksYamlFiles(): Promise<Set<string>> {
-    const result = new Set<string>();
-    const yamlUris = await vscode.workspace.findFiles('**/*.yaml', getExcludePattern());
+const concurrency = 16;
+const waiting: Array<() => void> = [];
+let available = concurrency;
 
-    const skipNames = new Set(['toc.yaml', 'presets.yaml', 'redirects.yaml', 'theme.yaml']);
+export function isOrphanCandidate(uri: vscode.Uri, referenced: Set<string>): boolean {
+    const path = uri.fsPath;
+    if (referenced.has(path) || isIncluded(path)) {
+        return false;
+    }
 
-    const candidates = yamlUris.filter((uri) => {
-        const fileName = uri.fsPath.split(/[/\\]/).pop() ?? '';
-        return !skipNames.has(fileName) && !fileName.startsWith('.');
-    });
+    if (
+        !path.endsWith('.md') &&
+        (!isPageYamlCandidate(path) ||
+            uri.scheme !== 'file' ||
+            !vscode.workspace.getWorkspaceFolder(uri) ||
+            isInExcludedDir(path))
+    ) {
+        return false;
+    }
 
-    const checks = await Promise.all(
-        candidates.map(async (uri) => {
-            const text = await readFileText(uri);
+    return !isFileExcluded(path, getVscConfig<string[]>('excludedFiles', [])) && isYfmFile(path);
+}
 
-            return {fsPath: uri.fsPath, isBlocks: text !== null && BLOCKS_RE.test(text)};
-        }),
-    );
+export async function readBlocksYaml(
+    uri: vscode.Uri,
+    token?: vscode.CancellationToken,
+): Promise<boolean> {
+    if (available) {
+        available--;
+    } else {
+        await new Promise<void>((resolve) => waiting.push(resolve));
+    }
 
-    for (const {fsPath, isBlocks} of checks) {
-        if (isBlocks) {
-            result.add(fsPath);
+    try {
+        const text = token?.isCancellationRequested ? null : await readFileText(uri);
+
+        return text !== null && !token?.isCancellationRequested && hasBlocks(text);
+    } finally {
+        const next = waiting.shift();
+        if (next) {
+            next();
+        } else {
+            available++;
         }
     }
+}
+
+export async function collectBlocksYamlFiles(
+    token?: vscode.CancellationToken,
+): Promise<vscode.Uri[]> {
+    const files = await vscode.workspace.findFiles(
+        '**/*.yaml',
+        getExcludePattern(),
+        undefined,
+        token,
+    );
+    const pending = files.values();
+    const result: vscode.Uri[] = [];
+
+    async function worker() {
+        for (const uri of pending) {
+            if (token?.isCancellationRequested) {
+                return;
+            }
+
+            if (isPageYamlCandidate(uri.fsPath) && (await readBlocksYaml(uri, token))) {
+                result.push(uri);
+            }
+        }
+    }
+
+    await Promise.all(Array.from({length: concurrency}, worker));
 
     return result;
 }

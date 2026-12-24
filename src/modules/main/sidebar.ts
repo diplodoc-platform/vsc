@@ -7,8 +7,9 @@ import {win32} from 'path';
 
 import {t} from '../../i18n';
 import {getBaseHtml} from '../../ui/html';
-import {debounce, isBlocksYaml, isToc} from '../../utils';
+import {isBlocksYaml, isToc} from '../../utils';
 import {getExcludePattern} from '../utils';
+import {collectBlocksYamlFiles} from '../orphan/collector';
 import * as telemetry from '../telemetry';
 import {EVENTS} from '../telemetry/constants';
 
@@ -50,14 +51,38 @@ export class Sidebar implements vscode.WebviewViewProvider {
             vscode.env.language,
         );
 
+        let scan: vscode.CancellationTokenSource | undefined;
+        let dirty = false;
+
+        const refreshFiles = async () => {
+            if (scan || this._view !== webviewView || !webviewView.visible) {
+                dirty = true;
+                return;
+            }
+
+            do {
+                dirty = false;
+                scan = new vscode.CancellationTokenSource();
+
+                try {
+                    const files = await this._getMarkdownFiles(scan.token);
+                    if (!scan.token.isCancellationRequested) {
+                        webviewView.webview.postMessage({command: 'setFiles', files});
+                    }
+                } finally {
+                    scan.dispose();
+                    scan = undefined;
+                }
+            } while (dirty && this._view === webviewView && webviewView.visible);
+        };
+
         webviewView.webview.onDidReceiveMessage(async (message) => {
             if (message.command === 'change') {
                 await this._applyToDocument(message.text);
             }
 
             if (message.command === 'requestFiles') {
-                const files = await this._getMarkdownFiles();
-                webviewView.webview.postMessage({command: 'setFiles', files});
+                await refreshFiles();
             }
 
             if (message.command === 'openFile') {
@@ -74,37 +99,43 @@ export class Sidebar implements vscode.WebviewViewProvider {
             }
         });
 
-        webviewView.onDidChangeVisibility(() => {
+        webviewView.onDidChangeVisibility(async () => {
             if (webviewView.visible) {
                 this._syncActiveEditor();
+                if (dirty) {
+                    await refreshFiles();
+                }
+            } else if (scan) {
+                dirty = true;
+                scan.cancel();
             }
         });
 
         this._syncActiveEditor();
 
         const mdWatcher = vscode.workspace.createFileSystemWatcher('**/*.md');
-        const tocWatcher = vscode.workspace.createFileSystemWatcher('**/toc.yaml');
         const yamlWatcher = vscode.workspace.createFileSystemWatcher('**/*.yaml');
 
-        const refreshFiles = async () => {
-            const files = await this._getMarkdownFiles();
-            webviewView.webview.postMessage({command: 'setFiles', files});
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const scheduleRefresh = () => {
+            timer ??= setTimeout(() => {
+                timer = undefined;
+                refreshFiles();
+            }, 500);
         };
 
-        const debouncedRefreshFiles = debounce(refreshFiles, 500);
+        mdWatcher.onDidCreate(scheduleRefresh);
+        mdWatcher.onDidDelete(scheduleRefresh);
+        yamlWatcher.onDidCreate(scheduleRefresh);
+        yamlWatcher.onDidDelete(scheduleRefresh);
 
-        mdWatcher.onDidCreate(debouncedRefreshFiles);
-        mdWatcher.onDidDelete(debouncedRefreshFiles);
-        tocWatcher.onDidCreate(debouncedRefreshFiles);
-        tocWatcher.onDidDelete(debouncedRefreshFiles);
-        yamlWatcher.onDidCreate(debouncedRefreshFiles);
-        yamlWatcher.onDidDelete(debouncedRefreshFiles);
-
-        const foldersListener = vscode.workspace.onDidChangeWorkspaceFolders(debouncedRefreshFiles);
+        const foldersListener = vscode.workspace.onDidChangeWorkspaceFolders(scheduleRefresh);
 
         webviewView.onDidDispose(() => {
+            clearTimeout(timer);
+            scan?.cancel();
+            this._view = undefined;
             mdWatcher.dispose();
-            tocWatcher.dispose();
             yamlWatcher.dispose();
             foldersListener.dispose();
         });
@@ -120,35 +151,13 @@ export class Sidebar implements vscode.WebviewViewProvider {
         this._view.webview.postMessage({command: 'setContent', text, fileName});
     }
 
-    private async _getMarkdownFiles(): Promise<string[]> {
+    private async _getMarkdownFiles(token: vscode.CancellationToken): Promise<string[]> {
         const exclude = getExcludePattern();
-        const [mdUris, tocUris, yamlUris] = await Promise.all([
-            vscode.workspace.findFiles('**/*.md', exclude),
-            vscode.workspace.findFiles('**/{toc.yaml,toc-*.yaml}', exclude),
-            vscode.workspace.findFiles('**/*.yaml', exclude),
+        const [mdUris, tocUris, blockYamlUris] = await Promise.all([
+            vscode.workspace.findFiles('**/*.md', exclude, undefined, token),
+            vscode.workspace.findFiles('**/{toc.yaml,toc-*.yaml}', exclude, undefined, token),
+            collectBlocksYamlFiles(token),
         ]);
-
-        const tocRe = /^toc(-.+)?\.yaml$/;
-        const skipNames = new Set(['presets.yaml', 'redirects.yaml', 'theme.yaml']);
-        const blocksRe = /^\s*blocks\s*:/m;
-
-        const candidates = yamlUris.filter((uri) => {
-            const fileName = uri.fsPath.split(/[/\\]/).pop() ?? '';
-            return !skipNames.has(fileName) && !tocRe.test(fileName) && !fileName.startsWith('.');
-        });
-
-        const checks = await Promise.all(
-            candidates.map(async (uri) => {
-                try {
-                    const bytes = await vscode.workspace.fs.readFile(uri);
-                    return blocksRe.test(Buffer.from(bytes).toString('utf-8')) ? uri : null;
-                } catch {
-                    return null;
-                }
-            }),
-        );
-
-        const blockYamlUris = checks.filter((uri): uri is vscode.Uri => uri !== null);
 
         return [...mdUris, ...tocUris, ...blockYamlUris]
             .map((uri) => {

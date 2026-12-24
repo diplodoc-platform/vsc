@@ -252,7 +252,7 @@ describe('OrphanCodeActionProvider.provideCodeActions', () => {
 
     beforeEach(() => {
         provider = makeProvider('/docs/toc.yaml', '/docs/toc.yaml');
-        provider.update(new Set(['/docs/page.md']), new Set());
+        provider.update(new Set(['/docs/page.md']));
     });
 
     it('returns empty array when no orphan diagnostic', () => {
@@ -289,7 +289,7 @@ describe('OrphanCodeActionProvider.provideCodeActions', () => {
 
     it('returns 4 actions when nearest !== root toc', () => {
         const p = makeProvider('/docs/section/toc-common.yaml', '/docs/toc.yaml');
-        p.update(new Set(), new Set());
+        p.update(new Set());
 
         const actions = p.provideCodeActions(
             makeDocument('/docs/section/orphan.md'),
@@ -347,7 +347,7 @@ describe('OrphanCodeActionProvider.provideCodeActions', () => {
 
     it('returns empty when no toc found', () => {
         const p = makeProvider(null, null);
-        p.update(new Set(), new Set());
+        p.update(new Set());
 
         const actions = p.provideCodeActions(
             makeDocument('/docs/orphan.md'),

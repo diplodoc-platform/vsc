@@ -252,6 +252,9 @@ vi.mock('vscode', () => ({
             this.edits.push({uri, edit: {type: 'replace', range, newText}});
         }
     },
+    languages: {
+        createDiagnosticCollection: vi.fn(),
+    },
     window: {
         createOutputChannel: vi.fn().mockReturnValue({
             appendLine: vi.fn(),
@@ -267,6 +270,7 @@ vi.mock('vscode', () => ({
         SymbolicLink: 64,
     },
     workspace: {
+        getWorkspaceFolder: vi.fn(),
         openTextDocument: vi.fn(),
         fs: {
             stat: vi.fn().mockResolvedValue({}),

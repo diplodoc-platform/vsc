@@ -111,8 +111,10 @@ export function isBlocksYaml(document: vscode.TextDocument): boolean {
         return false;
     }
 
-    const text = document.getText();
+    return hasBlocks(document.getText());
+}
 
+export function hasBlocks(text: string): boolean {
     return /^\s*blocks\s*:/m.test(text);
 }
 
@@ -188,4 +190,15 @@ export function isToc(fileName: string): boolean {
     const baseName = getBaseName(fileName);
 
     return baseName === 'toc.yaml' || /^toc-.+\.yaml$/.test(baseName);
+}
+
+export function isPageYamlCandidate(fileName: string): boolean {
+    const name = getBaseName(fileName);
+
+    return (
+        name.endsWith('.yaml') &&
+        !name.startsWith('.') &&
+        !isToc(name) &&
+        !['presets.yaml', 'redirects.yaml', 'theme.yaml'].includes(name)
+    );
 }

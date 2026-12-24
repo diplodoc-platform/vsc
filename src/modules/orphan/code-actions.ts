@@ -233,7 +233,6 @@ export class OrphanCodeActionProvider
     implements vscode.CodeActionProvider<vscode.CodeAction>, vscode.Disposable
 {
     private referencedFiles = new Set<string>();
-    private blocksYamlFiles = new Set<string>();
     private registration: vscode.Disposable | undefined;
 
     private readonly _findNearestToc: (fsPath: string) => string | null;
@@ -283,9 +282,8 @@ export class OrphanCodeActionProvider
         );
     }
 
-    update(referenced: Set<string>, blocksYaml: Set<string>): void {
+    update(referenced: Set<string>): void {
         this.referencedFiles = referenced;
-        this.blocksYamlFiles = blocksYaml;
     }
 
     provideCodeActions(
