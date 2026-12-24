@@ -1,20 +1,12 @@
 import {watch} from 'fs';
 import * as vscode from 'vscode';
 
-import {debounce} from '../../utils';
-import {
-    clearExcludeDirsCache,
-    clearYfmRootCache,
-    getVscConfig,
-    isFileExcluded,
-    isInExcludedDir,
-    isIncluded,
-    isYfmFile,
-} from '../utils';
+import {debounce, debounceByKey, isBlocksYaml} from '../../utils';
+import {clearExcludeDirsCache, clearYfmRootCache, isInExcludedDir} from '../utils';
 import * as telemetry from '../telemetry';
 import {EVENTS} from '../telemetry/constants';
 
-import {collectBlocksYamlFiles, collectReferencedFiles} from './collector';
+import {collectReferencedFiles, isOrphanCandidate} from './collector';
 import {OrphanDecorationProvider} from './decorator';
 import {ORPHAN_DIAGNOSTIC_MESSAGE, OrphanCodeActionProvider} from './code-actions';
 import {handleFileDeleted} from './on-delete';
@@ -34,70 +26,68 @@ export function activate(context: vscode.ExtensionContext) {
 
     codeActions.activate(context);
 
-    function updateOrphanDiagnostics(referenced: Set<string>, blocksYaml: Set<string>) {
-        diagnostics.clear();
+    let lastReferenced = new Set<string>();
+    let tocSources = new Set<string>();
 
-        const allUris = [
-            ...vscode.workspace.textDocuments
-                .filter(
-                    (d) =>
-                        d.uri.scheme === 'file' &&
-                        (d.languageId === 'markdown' || d.languageId === 'yaml'),
-                )
-                .map((d) => d.uri),
-        ];
+    function updateDiagnostic(document: vscode.TextDocument) {
+        const {uri, languageId} = document;
 
-        const excludedFiles = getVscConfig<string[]>('excludedFiles', []);
-
-        for (const uri of allUris) {
-            const isMd = uri.fsPath.endsWith('.md');
-            const isBlocksYaml = uri.fsPath.endsWith('.yaml') && blocksYaml.has(uri.fsPath);
-
-            if (isFileExcluded(uri.fsPath, excludedFiles)) {
-                continue;
-            }
-
-            if (!isMd && !isBlocksYaml) {
-                continue;
-            }
-
-            if (isIncluded(uri.fsPath) || referenced.has(uri.fsPath) || !isYfmFile(uri.fsPath)) {
-                continue;
-            }
-
-            const diagnostic = new vscode.Diagnostic(
-                new vscode.Range(0, 0, 0, Number.MAX_SAFE_INTEGER),
-                ORPHAN_DIAGNOSTIC_MESSAGE,
-                vscode.DiagnosticSeverity.Warning,
-            );
-            diagnostic.source = 'Diplodoc';
-            diagnostics.set(uri, [diagnostic]);
+        if (uri.scheme !== 'file' || (languageId !== 'markdown' && languageId !== 'yaml')) {
+            return;
         }
+
+        diagnostics.delete(uri);
+
+        if (
+            !isOrphanCandidate(uri, lastReferenced) ||
+            (uri.fsPath.endsWith('.yaml') && !isBlocksYaml(document))
+        ) {
+            return;
+        }
+
+        const diagnostic = new vscode.Diagnostic(
+            new vscode.Range(0, 0, 0, Number.MAX_SAFE_INTEGER),
+            ORPHAN_DIAGNOSTIC_MESSAGE,
+            vscode.DiagnosticSeverity.Warning,
+        );
+        diagnostic.source = 'Diplodoc';
+        diagnostics.set(uri, [diagnostic]);
     }
 
-    let lastReferenced = new Set<string>();
-    let lastBlocksYaml = new Set<string>();
-
     async function refresh() {
-        const [referenced, blocksYaml] = await Promise.all([
-            collectReferencedFiles(),
-            collectBlocksYamlFiles(),
-        ]);
+        const sources = new Set<string>();
+        const referenced = await collectReferencedFiles(sources);
 
         lastReferenced = referenced;
-        lastBlocksYaml = blocksYaml;
+        tocSources = sources;
 
-        decorator.update(referenced, blocksYaml);
-        codeActions.update(referenced, blocksYaml);
-        updateOrphanDiagnostics(referenced, blocksYaml);
+        decorator.update(referenced);
+        codeActions.update(referenced);
+        vscode.workspace.textDocuments.forEach(updateDiagnostic);
     }
 
     const debouncedRefresh = debounce(refresh, 500);
+    const updateYaml = debounceByKey(updateDiagnostic, 200, (doc) => doc.uri.toString());
 
     const tocWatcher = vscode.workspace.createFileSystemWatcher('**/toc{,-*}.yaml');
     const mdWatcher = vscode.workspace.createFileSystemWatcher('**/*.md');
     const yamlWatcher = vscode.workspace.createFileSystemWatcher('**/*.yaml');
     const yfmWatcher = vscode.workspace.createFileSystemWatcher('**/.yfm');
+
+    function onYamlChanged(uri: vscode.Uri) {
+        decorator.invalidate(uri);
+
+        if (tocSources.has(uri.fsPath)) {
+            debouncedRefresh();
+        }
+    }
+
+    function resetProject() {
+        clearYfmRootCache();
+        clearExcludeDirsCache();
+        decorator.invalidate();
+        debouncedRefresh();
+    }
 
     const renamedPaths = new Set<string>();
 
@@ -241,36 +231,37 @@ export function activate(context: vscode.ExtensionContext) {
         }),
         mdWatcher.onDidDelete((uri) => onFileDeleted(uri)),
         mdWatcher.onDidChange(() => debouncedRefresh()),
-        yamlWatcher.onDidCreate(() => {
+        yamlWatcher.onDidCreate((uri) => {
             bulkDetector.record();
-            debouncedRefresh();
+            onYamlChanged(uri);
         }),
-        yamlWatcher.onDidDelete((uri) => onFileDeleted(uri)),
-        yamlWatcher.onDidChange(() => debouncedRefresh()),
-        yfmWatcher.onDidCreate(() => {
-            clearYfmRootCache();
-            clearExcludeDirsCache();
-            debouncedRefresh();
+        yamlWatcher.onDidDelete((uri) => {
+            decorator.invalidate(uri);
+            onFileDeleted(uri);
         }),
-        yfmWatcher.onDidDelete(() => {
-            clearYfmRootCache();
-            clearExcludeDirsCache();
-            debouncedRefresh();
-        }),
-        yfmWatcher.onDidChange(() => {
-            clearExcludeDirsCache();
-        }),
+        yamlWatcher.onDidChange(onYamlChanged),
+        yfmWatcher.onDidCreate(resetProject),
+        yfmWatcher.onDidDelete(resetProject),
+        yfmWatcher.onDidChange(resetProject),
+        vscode.workspace.onDidChangeWorkspaceFolders(resetProject),
         vscode.workspace.onDidChangeConfiguration((e) => {
-            if (e.affectsConfiguration('diplodoc.excludedDirs')) {
-                clearExcludeDirsCache();
-                debouncedRefresh();
+            if (
+                e.affectsConfiguration('diplodoc.excludedDirs') ||
+                e.affectsConfiguration('diplodoc.excludedFiles') ||
+                e.affectsConfiguration('files.exclude')
+            ) {
+                resetProject();
             }
         }),
         vscode.workspace.onDidRenameFiles(onFileRenamed),
-        vscode.workspace.onDidOpenTextDocument(() => {
-            updateOrphanDiagnostics(lastReferenced, lastBlocksYaml);
+        vscode.workspace.onDidOpenTextDocument(updateDiagnostic),
+        vscode.workspace.onDidChangeTextDocument(({document, contentChanges}) => {
+            if (document.languageId === 'yaml' && contentChanges.length) {
+                updateYaml(document);
+            }
         }),
         vscode.workspace.onDidCloseTextDocument((doc) => {
+            updateYaml.clear(doc.uri.toString());
             diagnostics.delete(doc.uri);
         }),
     );

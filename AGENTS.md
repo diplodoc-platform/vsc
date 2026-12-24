@@ -79,7 +79,7 @@ src/
 │   │   └── anchor-completion.ts                # AnchorCompletionProvider + parseAnchors() + findAnchorLine()
 │   ├── orphan/                                 # Orphan file detection (FileDecorationProvider)
 │   │   ├── index.ts                            # activate() — watchers + provider registration
-│   │   ├── collector.ts                        # collectReferencedFiles() + collectBlocksYamlFiles()
+│   │   ├── collector.ts                        # TOC references, lazy YAML checks, bounded sidebar scan
 │   │   ├── decorator.ts                        # OrphanDecorationProvider — marks unreferenced .md/.yaml
 │   │   ├── on-delete.ts                        # handleFileDeleted() — remove from toc / replace md links / add redirect
 │   │   ├── on-rename.ts                        # handleFileRenamed() — rename in toc + update md links / add redirect
@@ -562,12 +562,12 @@ Settings UI labels are generated from the setting keys; `isOnlyYFM` produces `Is
 
 1. `collectReferencedFiles()` scans all `toc.yaml` and `toc-*.yaml` files (e.g., `toc-common.yaml`, `toc-api.yaml`) for `href` and `include.path` values
 2. For each referenced `.md` file, it recursively extracts `{% include [...](path) %}` paths
-3. `collectBlocksYamlFiles()` finds all `.yaml` files with a `blocks:` key (page-constructor files)
-4. Result: `Set<string>` of all referenced file paths (toc + includes chain), `Set<string>` of blocks-yaml files
+3. Diagnostics check `blocks:` directly in open YAML documents, including external changes (200 ms debounce per document). Explorer checks eligible YAML files on demand, after filtering out referenced paths, excluded paths and files outside YFM projects.
+4. The reference set covers TOC entries and the include chain. The separate set of visited TOC paths tracks changes to included files with nonstandard names.
 5. `OrphanDecorationProvider` marks any `.md` or blocks-yaml file NOT in the referenced set with badge `?` and yellow color
 6. Files in `includes/` directories or directories starting with `_` are automatically excluded (`isAutoIncluded`)
-7. Files matching `diplodoc.excludedFiles` are excluded from orphan marking too (`isFileExcluded` in `decorator.ts` / `index.ts`) — they are neither validated nor flagged as orphans
-8. Refresh triggers: `toc.yaml` change/create/delete, `.md` create/delete/change, `.yaml` create/delete/change
+7. `isOrphanCandidate` applies `diplodoc.excludedFiles` before reading YAML. Lazy YAML checks also use workspace-relative `files.exclude` rules and the same literal directory segments as `getExcludePattern()`, not the regular expressions used by validation. Named TOCs are listed once in the sidebar and remain eligible for orphan checks when they contain `blocks:`.
+8. Changes to ordinary YAML invalidate only that file's decoration. TOC and Markdown changes refresh references. Changes to `.yfm`, workspace folders or exclusions reset project state.
 
 ### On-delete behavior
 
@@ -610,10 +610,8 @@ When a `.md` or blocks-yaml file is renamed and was referenced in any TOC file o
 
 ### Performance
 
-- Initial scan on activation (parses toc.yaml files only — fast)
-- Incremental: FileSystemWatcher triggers refresh on toc/md/yaml file events
-- `.md` content changes use debounced refresh (500ms)
-- `provideFileDecoration` is O(1) Set lookup, called only for visible files
+- Activation and debounced (500 ms) reference refreshes do not enumerate all YAML files. Do not use a workspace-wide `Promise.all` over file reads: large projects can exhaust descriptors in the shared extension host.
+- VS Code caches Explorer decorations. Only the visible sidebar uses `collectBlocksYamlFiles()` to list Page Constructor files across the workspace, including standalone pages outside YFM projects. Hiding the view cancels the scan. Requests during a visible scan schedule one follow-up after publishing the current results. Sidebar and Explorer share a limit of 16 simultaneous YAML classification reads.
 
 ### Code Actions
 

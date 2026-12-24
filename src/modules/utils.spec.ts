@@ -1,9 +1,71 @@
-import {mkdirSync, rmSync, writeFileSync} from 'fs';
+import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'fs';
 import {join} from 'path';
 import {tmpdir} from 'os';
-import {afterAll, beforeAll, describe, expect, it} from 'vitest';
+import {afterAll, afterEach, beforeAll, describe, expect, it, vi} from 'vitest';
+import * as vscode from 'vscode';
 
-import {isFileExcluded, isIncluded, isYfmFile} from './utils';
+import {
+    clearExcludeDirsCache,
+    isExcludedFromYamlSearch,
+    isFileExcluded,
+    isIncluded,
+    isYfmFile,
+} from './utils';
+
+describe('lazy YAML exclusions', () => {
+    function mockExcludes(rules: Record<string, boolean | {when: string}>) {
+        vi.spyOn(vscode.workspace, 'getConfiguration').mockImplementation(
+            (section) =>
+                ({
+                    get: () => (section === 'files' ? rules : ['old']),
+                }) as unknown as vscode.WorkspaceConfiguration,
+        );
+    }
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+        clearExcludeDirsCache();
+    });
+
+    it('matches whole directory names and workspace-relative file globs', () => {
+        mockExcludes({
+            '**/omit.yaml': true,
+            'docs/private': true,
+            '**/allowed.yaml': false,
+            '!docs/private/public.yaml': true,
+        });
+        const excluded = (path: string) => {
+            vi.mocked(vscode.workspace.asRelativePath).mockReturnValue(path);
+            return isExcludedFromYamlSearch(vscode.Uri.file(`/old/workspace/${path}`));
+        };
+
+        expect(excluded('docs/old/a.yaml')).toBe(true);
+        expect(excluded('docs/oldies/a.yaml')).toBe(false);
+        expect(excluded('docs/old.yaml')).toBe(false);
+        expect(excluded('docs/omit.yaml')).toBe(true);
+        expect(excluded('docs/allowed.yaml')).toBe(false);
+        expect(excluded('docs/private/sub.yaml')).toBe(true);
+        expect(excluded('docs/private/public.yaml')).toBe(false);
+    });
+
+    it('matches sibling conditions against YAML search results only', () => {
+        const dir = mkdtempSync(join(tmpdir(), 'yaml-exclude-'));
+        const uri = vscode.Uri.file(join(dir, 'page.yaml'));
+        const rule = {when: '$(basename).md'};
+        vi.mocked(vscode.workspace.asRelativePath).mockReturnValue('page.yaml');
+        mockExcludes({'**/page.yaml': rule});
+        try {
+            writeFileSync(join(dir, 'page.md'), '');
+            expect(isExcludedFromYamlSearch(uri)).toBe(false);
+            rule.when = '$(basename).copy.yaml';
+            expect(isExcludedFromYamlSearch(uri)).toBe(false);
+            writeFileSync(join(dir, 'page.copy.yaml'), '');
+            expect(isExcludedFromYamlSearch(uri)).toBe(true);
+        } finally {
+            rmSync(dir, {recursive: true, force: true});
+        }
+    });
+});
 
 describe('isYfmFile', () => {
     const testRoot = join(tmpdir(), `yfm-test-${Date.now()}`);

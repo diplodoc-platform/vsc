@@ -13,15 +13,71 @@ const {projectUri, show, sendText} = vi.hoisted(() => ({
 }));
 
 vi.mock('vscode', () => ({
+    CancellationTokenSource: class {
+        token = {isCancellationRequested: false};
+        dispose = vi.fn();
+
+        cancel() {
+            this.token.isCancellationRequested = true;
+        }
+    },
     env: {language: 'en'},
     Uri: {joinPath: vi.fn()},
     window: {createOutputChannel: vi.fn(), createTerminal: vi.fn(() => ({show, sendText}))},
     workspace: {
         workspaceFolders: [{uri: projectUri}],
+        findFiles: vi.fn().mockResolvedValue([]),
+        getConfiguration: () => ({get: () => []}),
+        getWorkspaceFolder: () => ({uri: projectUri}),
+        fs: {readFile: vi.fn()},
         createFileSystemWatcher: vi.fn(() => ({onDidCreate: vi.fn(), onDidDelete: vi.fn()})),
         onDidChangeWorkspaceFolders: vi.fn(),
     },
 }));
+
+it('pauses while hidden and coalesces requests without discarding a visible scan', async () => {
+    projectUri.fsPath = '/workspace';
+    const sidebar = new Sidebar(projectUri as vscode.Uri, {} as MdEditor, {} as TocEditor);
+    const onDidReceiveMessage = vi.fn();
+    const onDidChangeVisibility = vi.fn();
+    const postMessage = vi.fn();
+    const view = {
+        visible: false,
+        webview: {asWebviewUri: vi.fn(), onDidReceiveMessage, postMessage},
+        onDidChangeVisibility,
+        onDidDispose: vi.fn(),
+    };
+
+    vi.mocked(vscode.workspace.findFiles).mockImplementation(async (pattern) =>
+        pattern === '**/*.yaml' ? [{fsPath: '/workspace/page.yaml'} as vscode.Uri] : [],
+    );
+    vi.mocked(vscode.workspace.fs.readFile)
+        .mockResolvedValueOnce(Buffer.from('blocks: []'))
+        .mockResolvedValueOnce(Buffer.from('title: config'));
+    sidebar.resolveWebviewView(view as unknown as vscode.WebviewView);
+    const [[request]] = onDidReceiveMessage.mock.calls;
+    const [[visibility]] = onDidChangeVisibility.mock.calls;
+
+    await request({command: 'requestFiles'});
+    expect(vscode.workspace.findFiles).not.toHaveBeenCalled();
+
+    view.visible = true;
+    const scan = visibility();
+    view.visible = false;
+    await visibility();
+    await scan;
+    expect(vscode.workspace.fs.readFile).not.toHaveBeenCalled();
+    expect(postMessage).not.toHaveBeenCalled();
+
+    view.visible = true;
+    const resumed = visibility();
+    await Promise.all([request({command: 'requestFiles'}), request({command: 'requestFiles'})]);
+    await resumed;
+
+    expect(postMessage).toHaveBeenCalledTimes(2);
+    expect(postMessage).toHaveBeenNthCalledWith(1, {command: 'setFiles', files: ['page.yaml']});
+    expect(postMessage).toHaveBeenNthCalledWith(2, {command: 'setFiles', files: []});
+});
 
 vi.mock('child_process', () => ({
     exec: vi.fn((_command: string, callback: (error: null) => void) => callback(null)),
