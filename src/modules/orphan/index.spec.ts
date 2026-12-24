@@ -1,6 +1,8 @@
 import {afterEach, expect, it, vi} from 'vitest';
 import * as vscode from 'vscode';
 
+import {isExcludedFromYamlSearch} from '../utils';
+
 import {activate} from './index';
 
 vi.mock('../utils', () => ({
@@ -8,8 +10,11 @@ vi.mock('../utils', () => ({
     getVscConfig: () => [],
     isFileExcluded: () => false,
     isInExcludedDir: () => false,
+    isExcludedFromYamlSearch: vi.fn(() => false),
     isIncluded: () => false,
     isYfmFile: () => true,
+    clearYfmRootCache: vi.fn(),
+    clearExcludeDirsCache: vi.fn(),
 }));
 
 vi.mock('./code-actions', () => ({
@@ -32,6 +37,7 @@ it('checks open YAML from memory without scanning YAML on activation or edits', 
     const document = {uri, languageId: 'yaml', getText: vi.fn(() => 'blocks: []')};
     const onEdit = vi.fn();
     const onClose = vi.fn();
+    const onConfig = vi.fn();
 
     vi.mocked(vscode.languages.createDiagnosticCollection).mockReturnValue(
         diagnostics as unknown as vscode.DiagnosticCollection,
@@ -44,7 +50,7 @@ it('checks open YAML from memory without scanning YAML on activation or edits', 
         onDidCloseTextDocument: onClose,
         onDidChangeTextDocument: onEdit,
         onDidChangeWorkspaceFolders: vi.fn(),
-        onDidChangeConfiguration: vi.fn(),
+        onDidChangeConfiguration: onConfig,
         onDidRenameFiles: vi.fn(),
         createFileSystemWatcher: (pattern: string) => ({
             onDidChange: (listener: (file: vscode.Uri) => void) => changed.set(pattern, listener),
@@ -59,9 +65,19 @@ it('checks open YAML from memory without scanning YAML on activation or edits', 
         expect.objectContaining({source: 'Diplodoc'}),
     ]);
 
+    diagnostics.set.mockClear();
+    diagnostics.delete.mockClear();
+    vi.mocked(isExcludedFromYamlSearch).mockReturnValue(true);
+    onConfig.mock.calls[0][0]({affectsConfiguration: (key: string) => key === 'files.exclude'});
+    await vi.advanceTimersByTimeAsync(500);
+    expect(diagnostics.delete).toHaveBeenCalledWith(uri);
+    expect(diagnostics.set).not.toHaveBeenCalled();
+    vi.mocked(isExcludedFromYamlSearch).mockReturnValue(false);
+    vi.mocked(vscode.workspace.findFiles).mockClear();
+
     changed.get('**/*.md')?.(vscode.Uri.file('/docs/page.md'));
     await vi.advanceTimersByTimeAsync(500);
-    expect(vscode.workspace.findFiles).toHaveBeenCalledTimes(2);
+    expect(diagnostics.set).toHaveBeenCalledOnce();
 
     document.getText.mockReturnValue('title: config');
     diagnostics.set.mockClear();
@@ -80,7 +96,6 @@ it('checks open YAML from memory without scanning YAML on activation or edits', 
     await vi.advanceTimersByTimeAsync(500);
     expect(diagnostics.set).not.toHaveBeenCalled();
     expect(vi.mocked(vscode.workspace.findFiles).mock.calls.map(([pattern]) => pattern)).toEqual([
-        '**/{toc.yaml,toc-*.yaml}',
         '**/{toc.yaml,toc-*.yaml}',
     ]);
     expect(vscode.workspace.fs.readFile).not.toHaveBeenCalled();

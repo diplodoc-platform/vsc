@@ -13,7 +13,7 @@ vi.mock('../utils', () => ({
     },
     getVscConfig: (_name: string, defaultValue: unknown) => defaultValue,
     isFileExcluded: () => false,
-    isInExcludedDir: (path: string) => path.startsWith('/docs/excluded/'),
+    isExcludedFromYamlSearch: (uri: vscode.Uri) => uri.fsPath.startsWith('/docs/excluded/'),
 }));
 
 function uri(path: string) {
@@ -120,6 +120,18 @@ describe('OrphanDecorationProvider', () => {
         );
 
         expect(decoration).toBeUndefined();
+    });
+
+    it('keeps blocks in named TOCs eligible for orphan checks', async () => {
+        const provider = new OrphanDecorationProvider();
+        provider.update(new Set(['/docs/page.md']));
+        vi.mocked(vscode.workspace.fs.readFile).mockResolvedValueOnce(Buffer.from('blocks: []'));
+        const decoration = await provider.provideFileDecoration(
+            uri('/docs/toc-extra.yaml'),
+            {} as vscode.CancellationToken,
+        );
+
+        expect(decoration?.badge).toBe('?');
     });
 
     it('retries failed reads and invalidates only the changed YAML', async () => {

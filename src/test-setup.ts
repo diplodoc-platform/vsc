@@ -270,6 +270,7 @@ vi.mock('vscode', () => ({
         SymbolicLink: 64,
     },
     workspace: {
+        asRelativePath: vi.fn(),
         getWorkspaceFolder: vi.fn(),
         openTextDocument: vi.fn(),
         fs: {

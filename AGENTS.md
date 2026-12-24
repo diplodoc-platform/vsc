@@ -566,7 +566,7 @@ Settings UI labels are generated from the setting keys; `isOnlyYFM` produces `Is
 4. The reference set covers TOC entries and the include chain. The separate set of visited TOC paths tracks changes to included files with nonstandard names.
 5. `OrphanDecorationProvider` marks any `.md` or blocks-yaml file NOT in the referenced set with badge `?` and yellow color
 6. Files in `includes/` directories or directories starting with `_` are automatically excluded (`isAutoIncluded`)
-7. `isOrphanCandidate` applies `diplodoc.excludedFiles` before reading YAML.
+7. `isOrphanCandidate` applies `diplodoc.excludedFiles` before reading YAML. Lazy YAML checks also use workspace-relative `files.exclude` rules and the same literal directory segments as `getExcludePattern()`, not the regular expressions used by validation. Named TOCs are listed once in the sidebar and remain eligible for orphan checks when they contain `blocks:`.
 8. Changes to ordinary YAML invalidate only that file's decoration. TOC and Markdown changes refresh references. Changes to `.yfm`, workspace folders or exclusions reset project state.
 
 ### On-delete behavior

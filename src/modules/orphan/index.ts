@@ -247,7 +247,8 @@ export function activate(context: vscode.ExtensionContext) {
         vscode.workspace.onDidChangeConfiguration((e) => {
             if (
                 e.affectsConfiguration('diplodoc.excludedDirs') ||
-                e.affectsConfiguration('diplodoc.excludedFiles')
+                e.affectsConfiguration('diplodoc.excludedFiles') ||
+                e.affectsConfiguration('files.exclude')
             ) {
                 resetProject();
             }

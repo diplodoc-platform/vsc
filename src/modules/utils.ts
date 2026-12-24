@@ -1,5 +1,5 @@
 import {existsSync, readFileSync} from 'fs';
-import {basename, dirname, resolve} from 'path';
+import {basename, dirname, posix, resolve} from 'path';
 import * as vscode from 'vscode';
 
 const output = vscode.window.createOutputChannel('Diplodoc');
@@ -134,10 +134,57 @@ export function clearExcludeDirsCache(): void {
     excludeDirsCache = null;
 }
 
-export function getExcludePattern(): string {
-    const dirs = [...getExcludeDirs()].filter((d) => /^[\w.-]+$/.test(d));
+function getSearchExcludeDirs(): string[] {
+    return [...getExcludeDirs()].filter((d) => /^[\w.-]+$/.test(d));
+}
 
-    return `{${dirs.map((d) => `**/${d}/**`).join(',')}}`;
+export function getExcludePattern(): string {
+    return `{${getSearchExcludeDirs()
+        .map((d) => `**/${d}/**`)
+        .join(',')}}`;
+}
+
+export function isExcludedFromYamlSearch(uri: vscode.Uri): boolean {
+    const path = vscode.workspace.asRelativePath(uri, false).replace(/\\/g, '/');
+    const parents = path.split('/').slice(0, -1);
+
+    if (getSearchExcludeDirs().some((dir) => parents.includes(dir))) {
+        return true;
+    }
+
+    const excludes = vscode.workspace
+        .getConfiguration('files', uri)
+        .get<Record<string, boolean | {when: string}>>('exclude', {});
+    let excluded = false;
+
+    for (const [pattern, rule] of Object.entries(excludes)) {
+        if (!rule) {
+            continue;
+        }
+
+        const exception = pattern.startsWith('!');
+        const glob = pattern.replace(/^!/, '').replace(/^\/|\/$/g, '');
+        if (!glob || (!posix.matchesGlob(path, glob) && !posix.matchesGlob(path, `${glob}/**`))) {
+            continue;
+        }
+
+        if (exception) {
+            return false;
+        }
+
+        if (rule === true) {
+            excluded = true;
+        } else if (
+            typeof rule.when === 'string' &&
+            rule.when.endsWith('.yaml') &&
+            !/[/\\]/.test(rule.when)
+        ) {
+            const sibling = rule.when.replace('$(basename)', () => basename(uri.fsPath, '.yaml'));
+            excluded ||= existsSync(resolve(dirname(uri.fsPath), sibling));
+        }
+    }
+
+    return excluded;
 }
 
 export function isInExcludedDir(fsPath: string): boolean {

@@ -198,7 +198,6 @@ export function isPageYamlCandidate(fileName: string): boolean {
     return (
         name.endsWith('.yaml') &&
         !name.startsWith('.') &&
-        !isToc(name) &&
-        !['presets.yaml', 'redirects.yaml', 'theme.yaml'].includes(name)
+        !['toc.yaml', 'presets.yaml', 'redirects.yaml', 'theme.yaml'].includes(name)
     );
 }

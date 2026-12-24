@@ -1,11 +1,11 @@
 import * as vscode from 'vscode';
 
-import {hasBlocks, isExternalUrl, isPageYamlCandidate} from '../../utils';
+import {hasBlocks, isExternalUrl, isPageYamlCandidate, isToc} from '../../utils';
 import {
     getExcludePattern,
     getVscConfig,
+    isExcludedFromYamlSearch,
     isFileExcluded,
-    isInExcludedDir,
     isIncluded,
     isYfmFile,
 } from '../utils';
@@ -145,21 +145,25 @@ let available = concurrency;
 
 export function isOrphanCandidate(uri: vscode.Uri, referenced: Set<string>): boolean {
     const path = uri.fsPath;
+    const markdown = path.endsWith('.md');
     if (referenced.has(path) || isIncluded(path)) {
         return false;
     }
 
     if (
-        !path.endsWith('.md') &&
-        (!isPageYamlCandidate(path) ||
-            uri.scheme !== 'file' ||
-            !vscode.workspace.getWorkspaceFolder(uri) ||
-            isInExcludedDir(path))
+        !markdown &&
+        (uri.scheme !== 'file' ||
+            !isPageYamlCandidate(path) ||
+            !vscode.workspace.getWorkspaceFolder(uri))
     ) {
         return false;
     }
 
-    return !isFileExcluded(path, getVscConfig<string[]>('excludedFiles', [])) && isYfmFile(path);
+    return (
+        !isFileExcluded(path, getVscConfig<string[]>('excludedFiles', [])) &&
+        isYfmFile(path) &&
+        (markdown || !isExcludedFromYamlSearch(uri))
+    );
 }
 
 export async function readBlocksYaml(
@@ -204,7 +208,11 @@ export async function collectBlocksYamlFiles(
                 return;
             }
 
-            if (isPageYamlCandidate(uri.fsPath) && (await readBlocksYaml(uri, token))) {
+            if (
+                isPageYamlCandidate(uri.fsPath) &&
+                !isToc(uri.fsPath) &&
+                (await readBlocksYaml(uri, token))
+            ) {
                 result.push(uri);
             }
         }
