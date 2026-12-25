@@ -1,5 +1,16 @@
 # Changelog
 
+## [2.0.0](https://github.com/diplodoc-platform/vsc/compare/v1.8.7...v2.0.0) (2026-12-25)
+
+
+### ⚠ BREAKING CHANGES
+
+* the editor integrations now target Markdown Editor 16 and UIKit 8. Custom nodes use the v16 extension API and validation runs on Transform 5 and yfmlint 2.
+
+### Features
+
+* migrate to UIKit 8 and Markdown Editor 16 ([#288](https://github.com/diplodoc-platform/vsc/issues/288)) ([f932d10](https://github.com/diplodoc-platform/vsc/commit/f932d10c1bf89f05e060c55f656ee52e5e5ccb98))
+
 ## [1.8.7](https://github.com/diplodoc-platform/vsc/compare/v1.8.6...v1.8.7) (2026-12-24)
 
 
