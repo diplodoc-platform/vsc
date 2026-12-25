@@ -24,209 +24,50 @@ describe('editorShortcuts', () => {
         vi.clearAllMocks();
     });
 
-    it('runs table action in wysiwyg mode', () => {
-        const run = vi.fn();
-        const editor = {
-            currentMode: 'wysiwyg',
-            focus: vi.fn(),
-            actions: {
-                createYfmTable: {run},
-            },
-        };
+    describe.each([
+        ['t', 'insertTable', 'table', 'createYfmTable'],
+        ['r', 'insertNote', 'note', 'toYfmNote'],
+        ['c', 'insertCut', 'cut', 'toYfmCut'],
+        ['a', 'insertTab', 'tab', 'toYfmTabs'],
+        ['o', 'insertCodeBlock', 'codeBlock', 'toCodeBlock'],
+        ['z', 'insertInclude', 'include', 'toYfmInclude'],
+        ['q', 'insertQuote', 'quote', 'quote'],
+        ['m', 'insertMermaid', 'mermaid', 'createMermaid'],
+        ['f', 'insertFrontmatter', 'frontmatter', 'createFrontmatter'],
+        ['p', 'insertPageConstructor', 'pageConstructor', 'createYfmPageConstructor'],
+        ['h', 'insertHtmlBlock', 'htmlBlock', 'createYfmHtmlBlock'],
+        ['g', 'insertComment', 'comment', 'createYfmComment'],
+    ])('Alt+%s (%s)', (key, action, element, command) => {
+        const shortcut = findShortcut(action);
 
-        findShortcut('insertTable').handler(editor as never);
+        it('runs the editor action in wysiwyg mode', () => {
+            const run = vi.fn();
+            const editor = {
+                currentMode: 'wysiwyg',
+                focus: vi.fn(),
+                actions: {[command]: {run}},
+            };
 
-        expect(editor.focus).toHaveBeenCalledOnce();
-        expect(run).toHaveBeenCalledOnce();
-        expect(insertAtCursor).not.toHaveBeenCalled();
-    });
+            expect(shortcut).toMatchObject({key, alt: true});
+            shortcut.handler(editor as never);
 
-    it('inserts table snippet in markdown mode', () => {
-        const editor = {
-            currentMode: 'markup',
-            focus: vi.fn(),
-        };
-        vi.mocked(insertElement).mockReturnValue('| a | b |');
+            expect(editor.focus).toHaveBeenCalledOnce();
+            expect(run).toHaveBeenCalledOnce();
+            expect(insertElement).not.toHaveBeenCalled();
+            expect(insertAtCursor).not.toHaveBeenCalled();
+        });
 
-        findShortcut('insertTable').handler(editor as never);
+        it('inserts the generated snippet in markup mode', () => {
+            const editor = {currentMode: 'markup', focus: vi.fn()};
+            const snippet = `snippet for ${element}`;
+            vi.mocked(insertElement).mockReturnValue(snippet);
 
-        expect(editor.focus).toHaveBeenCalledOnce();
-        expect(insertElement).toHaveBeenCalledWith('table');
-        expect(insertAtCursor).toHaveBeenCalledWith(editor, '| a | b |');
-    });
+            shortcut.handler(editor as never);
 
-    it('runs note action in wysiwyg mode', () => {
-        const run = vi.fn();
-        const editor = {
-            currentMode: 'wysiwyg',
-            focus: vi.fn(),
-            actions: {
-                toYfmNote: {run},
-            },
-        };
-
-        findShortcut('insertNote').handler(editor as never);
-
-        expect(editor.focus).toHaveBeenCalledOnce();
-        expect(run).toHaveBeenCalledOnce();
-        expect(insertAtCursor).not.toHaveBeenCalled();
-    });
-
-    it('inserts note snippet in markdown mode', () => {
-        const editor = {
-            currentMode: 'markup',
-            focus: vi.fn(),
-        };
-        vi.mocked(insertElement).mockReturnValue('{% note info "Title" %}');
-
-        findShortcut('insertNote').handler(editor as never);
-
-        expect(editor.focus).toHaveBeenCalledOnce();
-        expect(insertElement).toHaveBeenCalledWith('note');
-        expect(insertAtCursor).toHaveBeenCalledWith(editor, '{% note info "Title" %}');
-    });
-
-    it('runs include action in wysiwyg mode', () => {
-        const run = vi.fn();
-        const editor = {
-            currentMode: 'wysiwyg',
-            focus: vi.fn(),
-            actions: {
-                toYfmInclude: {run},
-            },
-        };
-
-        findShortcut('insertInclude').handler(editor as never);
-
-        expect(editor.focus).toHaveBeenCalledOnce();
-        expect(run).toHaveBeenCalledOnce();
-        expect(insertAtCursor).not.toHaveBeenCalled();
-    });
-
-    it('inserts include snippet in markdown mode', () => {
-        const editor = {
-            currentMode: 'markup',
-            focus: vi.fn(),
-        };
-        vi.mocked(insertElement).mockReturnValue('{% include []() %}');
-
-        findShortcut('insertInclude').handler(editor as never);
-
-        expect(editor.focus).toHaveBeenCalledOnce();
-        expect(insertElement).toHaveBeenCalledWith('include');
-        expect(insertAtCursor).toHaveBeenCalledWith(editor, '{% include []() %}');
-    });
-
-    it('runs frontmatter action in wysiwyg mode', () => {
-        const run = vi.fn();
-        const editor = {
-            currentMode: 'wysiwyg',
-            focus: vi.fn(),
-            actions: {
-                createFrontmatter: {run},
-            },
-        };
-
-        findShortcut('insertFrontmatter').handler(editor as never);
-
-        expect(editor.focus).toHaveBeenCalledOnce();
-        expect(run).toHaveBeenCalledOnce();
-        expect(insertAtCursor).not.toHaveBeenCalled();
-    });
-
-    it('inserts frontmatter snippet in markdown mode', () => {
-        const editor = {
-            currentMode: 'markup',
-            focus: vi.fn(),
-        };
-        vi.mocked(insertElement).mockReturnValue('---\n\n---');
-
-        findShortcut('insertFrontmatter').handler(editor as never);
-
-        expect(editor.focus).toHaveBeenCalledOnce();
-        expect(insertElement).toHaveBeenCalledWith('frontmatter');
-        expect(insertAtCursor).toHaveBeenCalledWith(editor, '---\n\n---');
-    });
-
-    it('runs mermaid action in wysiwyg mode', () => {
-        const run = vi.fn();
-        const editor = {
-            currentMode: 'wysiwyg',
-            focus: vi.fn(),
-            actions: {
-                createMermaid: {run},
-            },
-        };
-
-        findShortcut('insertMermaid').handler(editor as never);
-
-        expect(editor.focus).toHaveBeenCalledOnce();
-        expect(run).toHaveBeenCalledOnce();
-    });
-
-    it('runs page-constructor action in wysiwyg mode', () => {
-        const run = vi.fn();
-        const editor = {
-            currentMode: 'wysiwyg',
-            focus: vi.fn(),
-            actions: {
-                createYfmPageConstructor: {run},
-            },
-        };
-
-        findShortcut('insertPageConstructor').handler(editor as never);
-
-        expect(editor.focus).toHaveBeenCalledOnce();
-        expect(run).toHaveBeenCalledOnce();
-        expect(insertAtCursor).not.toHaveBeenCalled();
-    });
-
-    it('inserts page-constructor snippet in markdown mode', () => {
-        const editor = {
-            currentMode: 'markup',
-            focus: vi.fn(),
-        };
-        vi.mocked(insertElement).mockReturnValue('::: page-constructor\n:::');
-
-        findShortcut('insertPageConstructor').handler(editor as never);
-
-        expect(editor.focus).toHaveBeenCalledOnce();
-        expect(insertElement).toHaveBeenCalledWith('pageConstructor');
-        expect(insertAtCursor).toHaveBeenCalledWith(editor, '::: page-constructor\n:::');
-    });
-
-    it('runs html block action in wysiwyg mode', () => {
-        const run = vi.fn();
-        const editor = {
-            currentMode: 'wysiwyg',
-            focus: vi.fn(),
-            actions: {
-                createYfmHtmlBlock: {run},
-            },
-        };
-
-        findShortcut('insertHtmlBlock').handler(editor as never);
-
-        expect(editor.focus).toHaveBeenCalledOnce();
-        expect(run).toHaveBeenCalledOnce();
-        expect(insertAtCursor).not.toHaveBeenCalled();
-    });
-
-    it('inserts html block snippet in markdown mode', () => {
-        const editor = {
-            currentMode: 'markup',
-            focus: vi.fn(),
-        };
-        vi.mocked(insertElement).mockReturnValue('::: html\n<div>HTML content</div>\n:::');
-
-        findShortcut('insertHtmlBlock').handler(editor as never);
-
-        expect(editor.focus).toHaveBeenCalledOnce();
-        expect(insertElement).toHaveBeenCalledWith('htmlBlock');
-        expect(insertAtCursor).toHaveBeenCalledWith(
-            editor,
-            '::: html\n<div>HTML content</div>\n:::',
-        );
+            expect(editor.focus).toHaveBeenCalledOnce();
+            expect(insertElement).toHaveBeenCalledExactlyOnceWith(element);
+            expect(insertAtCursor).toHaveBeenCalledExactlyOnceWith(editor, snippet);
+        });
     });
 
     it('does not insert video in wysiwyg mode', () => {
@@ -235,7 +76,9 @@ describe('editorShortcuts', () => {
             focus: vi.fn(),
         };
 
-        findShortcut('insertVideo').handler(editor as never);
+        const shortcut = findShortcut('insertVideo');
+        expect(shortcut).toMatchObject({key: 'v', alt: true});
+        shortcut.handler(editor as never);
 
         expect(editor.focus).toHaveBeenCalledOnce();
         expect(insertAtCursor).not.toHaveBeenCalled();
@@ -253,31 +96,5 @@ describe('editorShortcuts', () => {
         expect(editor.focus).toHaveBeenCalledOnce();
         expect(insertElement).toHaveBeenCalledWith('video');
         expect(insertAtCursor).toHaveBeenCalledWith(editor, '@[]()');
-    });
-
-    it('does not insert comment in wysiwyg mode', () => {
-        const editor = {
-            currentMode: 'wysiwyg',
-            focus: vi.fn(),
-        };
-
-        findShortcut('insertComment').handler(editor as never);
-
-        expect(editor.focus).toHaveBeenCalledOnce();
-        expect(insertAtCursor).not.toHaveBeenCalled();
-    });
-
-    it('inserts comment snippet in markdown mode', () => {
-        const editor = {
-            currentMode: 'markup',
-            focus: vi.fn(),
-        };
-        vi.mocked(insertElement).mockReturnValue('[//]: # (Comment text)');
-
-        findShortcut('insertComment').handler(editor as never);
-
-        expect(editor.focus).toHaveBeenCalledOnce();
-        expect(insertElement).toHaveBeenCalledWith('comment');
-        expect(insertAtCursor).toHaveBeenCalledWith(editor, '[//]: # (Comment text)');
     });
 });

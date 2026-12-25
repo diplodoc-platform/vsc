@@ -1,6 +1,7 @@
 {
   "sidebar": {
     "welcome": "Добро пожаловать в Diplodoc",
+    "settings": "Настройки",
     "search_placeholder": "Найти файл...",
     "empty_placeholder": "Файлы не найдены",
     "init": "Инициализировать пустой проект",
@@ -8,6 +9,7 @@
     "install_yfm": "Установите yfm с помощью `npm i @diplodoc/cli -g`. Установить?"
   },
   "editor": {
+    "video_url": "Ссылка на видео",
     "error": "Ошибка редактора"
   },
   "yes": "Да",

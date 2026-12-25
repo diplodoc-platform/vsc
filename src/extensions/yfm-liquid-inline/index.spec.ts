@@ -1,4 +1,4 @@
-import type {ExtensionAuto} from '@gravity-ui/markdown-editor';
+import type {ExtensionAuto} from '@gravity-ui/markdown-editor/wysiwyg/core';
 
 import {describe, expect, it} from 'vitest';
 
@@ -39,7 +39,7 @@ interface NodeDefResult {
 }
 
 function getNodeDef(): NodeDefResult {
-    let def = {} as LiquidInlineNodeDef;
+    const def = {} as LiquidInlineNodeDef;
     let configureMdCb: ((md: MockMd) => void) | undefined;
 
     const builder = {
@@ -47,10 +47,26 @@ function getNodeDef(): NodeDefResult {
             configureMdCb = cb;
             return builder;
         },
-        addNode(name: string, cb: () => LiquidInlineNodeDef) {
+        addNodeSpec(name: string, cb: () => LiquidInlineNodeDef['spec']) {
             if (name === yfmLiquidInlineNodeName) {
-                def = cb();
+                def.spec = cb();
             }
+
+            return builder;
+        },
+        addMarkdownTokenParserSpec(
+            tokenName: string,
+            cb: () => LiquidInlineNodeDef['fromMd']['tokenSpec'],
+        ) {
+            def.fromMd = {tokenName, tokenSpec: cb()};
+
+            return builder;
+        },
+        addNodeSerializerSpec(name: string, cb: () => LiquidInlineNodeDef['toMd']) {
+            if (name === yfmLiquidInlineNodeName) {
+                def.toMd = cb();
+            }
+
             return builder;
         },
     };

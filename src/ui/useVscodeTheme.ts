@@ -1,4 +1,9 @@
+import {configure} from '@gravity-ui/uikit';
 import {useEffect, useState} from 'react';
+
+import {lang} from '../i18n';
+
+configure({lang, fallbackLang: 'en'});
 
 function detectTheme(): 'dark' | 'light' {
     const kind = document.body.getAttribute('data-vscode-theme-kind');

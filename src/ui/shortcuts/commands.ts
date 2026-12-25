@@ -1,6 +1,11 @@
-import type {EditorCommand} from './types';
+import type {ActionStorage} from '@gravity-ui/markdown-editor/wysiwyg/core';
+import type {EditorCommand, EditorInstance} from './types';
 
 import {insertAtCursor, insertElement} from '../../utils';
+
+function isWysiwyg(editor: EditorInstance): editor is EditorInstance & ActionStorage {
+    return editor.currentMode === 'wysiwyg' && 'actions' in editor;
+}
 
 export const editorShortcuts: EditorCommand[] = [
     {
@@ -10,9 +15,8 @@ export const editorShortcuts: EditorCommand[] = [
         handler: (editor) => {
             editor.focus();
 
-            if (editor.currentMode === 'wysiwyg') {
-                // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                (editor as any).actions?.createYfmTable?.run();
+            if (isWysiwyg(editor)) {
+                editor.actions.createYfmTable.run();
             } else {
                 insertAtCursor(editor, insertElement('table'));
             }
@@ -25,9 +29,8 @@ export const editorShortcuts: EditorCommand[] = [
         handler: (editor) => {
             editor.focus();
 
-            if (editor.currentMode === 'wysiwyg') {
-                // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                (editor as any).actions?.toYfmNote?.run();
+            if (isWysiwyg(editor)) {
+                editor.actions.toYfmNote.run();
             } else {
                 insertAtCursor(editor, insertElement('note'));
             }
@@ -40,9 +43,8 @@ export const editorShortcuts: EditorCommand[] = [
         handler: (editor) => {
             editor.focus();
 
-            if (editor.currentMode === 'wysiwyg') {
-                // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                (editor as any).actions?.toYfmCut?.run();
+            if (isWysiwyg(editor)) {
+                editor.actions.toYfmCut.run();
             } else {
                 insertAtCursor(editor, insertElement('cut'));
             }
@@ -55,9 +57,8 @@ export const editorShortcuts: EditorCommand[] = [
         handler: (editor) => {
             editor.focus();
 
-            if (editor.currentMode === 'wysiwyg') {
-                // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                (editor as any).actions?.toYfmTabs?.run();
+            if (isWysiwyg(editor)) {
+                editor.actions.toYfmTabs.run();
             } else {
                 insertAtCursor(editor, insertElement('tab'));
             }
@@ -70,9 +71,8 @@ export const editorShortcuts: EditorCommand[] = [
         handler: (editor) => {
             editor.focus();
 
-            if (editor.currentMode === 'wysiwyg') {
-                // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                (editor as any).actions?.toCodeBlock?.run();
+            if (isWysiwyg(editor)) {
+                editor.actions.toCodeBlock.run();
             } else {
                 insertAtCursor(editor, insertElement('codeBlock'));
             }
@@ -85,9 +85,8 @@ export const editorShortcuts: EditorCommand[] = [
         handler: (editor) => {
             editor.focus();
 
-            if (editor.currentMode === 'wysiwyg') {
-                // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                (editor as any).actions?.toYfmInclude?.run();
+            if (isWysiwyg(editor)) {
+                editor.actions.toYfmInclude.run();
             } else {
                 insertAtCursor(editor, insertElement('include'));
             }
@@ -100,9 +99,8 @@ export const editorShortcuts: EditorCommand[] = [
         handler: (editor) => {
             editor.focus();
 
-            if (editor.currentMode === 'wysiwyg') {
-                // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                (editor as any).actions?.quote?.run();
+            if (isWysiwyg(editor)) {
+                editor.actions.quote.run();
             } else {
                 insertAtCursor(editor, insertElement('quote'));
             }
@@ -115,9 +113,8 @@ export const editorShortcuts: EditorCommand[] = [
         handler: (editor) => {
             editor.focus();
 
-            if (editor.currentMode === 'wysiwyg') {
-                // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                (editor as any).actions?.createMermaid?.run();
+            if (isWysiwyg(editor)) {
+                editor.actions.createMermaid.run();
             } else {
                 insertAtCursor(editor, insertElement('mermaid'));
             }
@@ -130,9 +127,8 @@ export const editorShortcuts: EditorCommand[] = [
         handler: (editor) => {
             editor.focus();
 
-            if (editor.currentMode === 'wysiwyg') {
-                // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                (editor as any).actions?.createFrontmatter?.run();
+            if (isWysiwyg(editor)) {
+                editor.actions.createFrontmatter.run();
             } else {
                 insertAtCursor(editor, insertElement('frontmatter'));
             }
@@ -145,9 +141,8 @@ export const editorShortcuts: EditorCommand[] = [
         handler: (editor) => {
             editor.focus();
 
-            if (editor.currentMode === 'wysiwyg') {
-                // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                (editor as any).actions?.createYfmPageConstructor?.run();
+            if (isWysiwyg(editor)) {
+                editor.actions.createYfmPageConstructor.run();
             } else {
                 insertAtCursor(editor, insertElement('pageConstructor'));
             }
@@ -160,9 +155,8 @@ export const editorShortcuts: EditorCommand[] = [
         handler: (editor) => {
             editor.focus();
 
-            if (editor.currentMode === 'wysiwyg') {
-                // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                (editor as any).actions?.createYfmHtmlBlock?.run();
+            if (isWysiwyg(editor)) {
+                editor.actions.createYfmHtmlBlock.run();
             } else {
                 insertAtCursor(editor, insertElement('htmlBlock'));
             }
@@ -187,9 +181,8 @@ export const editorShortcuts: EditorCommand[] = [
         handler: (editor) => {
             editor.focus();
 
-            if (editor.currentMode === 'wysiwyg') {
-                // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                (editor as any).actions?.createYfmComment?.run();
+            if (isWysiwyg(editor)) {
+                editor.actions.createYfmComment.run();
             } else {
                 insertAtCursor(editor, insertElement('comment'));
             }

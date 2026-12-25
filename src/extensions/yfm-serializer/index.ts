@@ -1,5 +1,9 @@
-import type {ExtensionAuto, SerializerNodeToken} from '@gravity-ui/markdown-editor';
+import type {ExtensionAuto, SerializerNodeToken} from '@gravity-ui/markdown-editor/wysiwyg/core';
 
+import {createNotesPlugin} from '@diplodoc/notes-extension/plugin';
+import {log} from '@diplodoc/transform/log';
+
+import {lang} from '../../i18n';
 import {rebuildRawAttrs} from '../yfm-image-reparse/utils';
 
 type State = Parameters<SerializerNodeToken>[0];
@@ -9,33 +13,41 @@ function hasContent(node: PMNode): boolean {
     return node.nodeSize > 2;
 }
 
-function isNodeEmpty(node: PMNode): boolean {
-    let empty = true;
-
-    node.descendants((n) => {
-        if (n.isText && n.textContent) {
-            empty = false;
-        }
-        if (n.isAtom) {
-            empty = false;
-        }
-
-        return empty;
-    });
-
-    return empty;
-}
-
 function tabsOpener(variant: '' | ' radio'): (state: State, node: PMNode) => void {
     return (state, node) => {
         const group = node.attrs['data-diplodoc-group'] as string | undefined;
-        const groupSuffix = group && group !== 'unknown' ? ` group=${group}` : '';
+        const groupSuffix = group ? ` group=${group}` : '';
 
         state.write(`{% list tabs${variant}${groupSuffix} %}`);
     };
 }
 
 export const YfmSerializer: ExtensionAuto = (builder) => {
+    builder.configureMd((md) => {
+        md.core.ruler.disable('notes');
+        md.use(createNotesPlugin(), {lang, log, notesAutotitle: true});
+
+        md.core.ruler.push('yfm-tabs-group', (state) => {
+            for (const token of state.tokens) {
+                if (token.type !== 'tabs_open' && token.type !== 'r-tabs_open') {
+                    continue;
+                }
+
+                const group = token.attrGet('data-diplodoc-group');
+
+                if (
+                    typeof group === 'string' &&
+                    group.startsWith('defaultTabsGroup-') &&
+                    !state.src.includes(group)
+                ) {
+                    token.attrSet('data-diplodoc-group', '');
+                }
+            }
+        });
+
+        return md;
+    });
+
     builder.overrideNodeSerializerSpec('bullet_list', () => (state, node) => {
         state.renderList(node, '  ', () => '- ');
     });
@@ -101,30 +113,6 @@ export const YfmSerializer: ExtensionAuto = (builder) => {
 
         serializeEmptyCutTitle(state);
     });
-
-    builder.overrideNodeSerializerSpec(
-        'yfm_note_content',
-        (prev) => (state, node, parent, index) => {
-            if (!isNodeEmpty(node)) {
-                prev(state, node, parent, index);
-                return;
-            }
-
-            state.write('\n');
-        },
-    );
-
-    builder.overrideNodeSerializerSpec(
-        'yfm_cut_content',
-        (prev) => (state, node, parent, index) => {
-            if (!isNodeEmpty(node)) {
-                prev(state, node, parent, index);
-                return;
-            }
-
-            state.write('\n');
-        },
-    );
 
     builder.overrideNodeSerializerSpec('yfm_tabs', (_prev) => (state, node) => {
         tabsOpener('')(state, node);

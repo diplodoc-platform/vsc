@@ -1,16 +1,16 @@
-import type {ExtensionAuto} from '@gravity-ui/markdown-editor';
+import type {ExtensionAuto} from '@gravity-ui/markdown-editor/wysiwyg/core';
 
-import {describe, expect, it} from 'vitest';
-import {ExtensionsManager} from '@gravity-ui/markdown-editor/core';
+import {describe, expect, it, vi} from 'vitest';
+import {ExtensionsManager} from '@gravity-ui/markdown-editor/wysiwyg/core';
 import {EditorState} from '@gravity-ui/markdown-editor/pm/state';
-import {YfmSpecsPreset} from '@gravity-ui/markdown-editor/_/presets/yfm-specs.js';
+import {YfmSpecsPreset} from '@gravity-ui/markdown-editor/_/wysiwyg/presets/yfm-specs.js';
 
 import {YfmImageReparse} from '.';
 
-function createManager() {
+function createManager(onReparse?: () => void) {
     const extensions: ExtensionAuto = (builder) => {
         builder.use(YfmSpecsPreset, {});
-        builder.use(YfmImageReparse);
+        builder.use(YfmImageReparse, onReparse);
     };
 
     return ExtensionsManager.process(extensions, {mdOpts: {html: true}});
@@ -76,6 +76,42 @@ describe('YfmImageReparse', () => {
             height: '300',
             rawAttrs: 'width=600 height=300',
         });
+    });
+
+    it('parses image attributes on open without adding an undo step or updating a closed view', async () => {
+        const onReparse = vi.fn();
+        const state = createState(createManager(onReparse), {
+            type: 'doc',
+            content: [
+                {
+                    type: 'paragraph',
+                    content: [
+                        {type: 'image', attrs: {src: 'x.png'}},
+                        {type: 'text', text: '{width=100%}'},
+                    ],
+                },
+            ],
+        });
+        const mount = state.plugins.find(
+            (plugin) => 'key' in plugin && String(plugin.key).startsWith('yfmImageReparse'),
+        )?.spec.view;
+
+        if (!mount) {
+            throw new Error('Missing image reparse view');
+        }
+
+        const active = {state, isDestroyed: false, dispatch: vi.fn()};
+        const closed = {...active, dispatch: vi.fn()};
+        mount(active as unknown as Parameters<typeof mount>[0]);
+        mount(closed as unknown as Parameters<typeof mount>[0]);
+        closed.isDestroyed = true;
+        await Promise.resolve();
+
+        expect(closed.dispatch).not.toHaveBeenCalled();
+        expect(onReparse).toHaveBeenCalledOnce();
+        const [[tr]] = active.dispatch.mock.calls;
+        expect(tr.getMeta('addToHistory')).toBe(false);
+        expect(collectImages(state.apply(tr))[0].attrs.rawAttrs).toBe('width=100%');
     });
 
     it('merges trailing attr text into a preceding image node', () => {
@@ -155,6 +191,18 @@ describe('YfmImageReparse', () => {
 
         expect(collectImages(state)).toHaveLength(0);
         expect(state.doc.textContent).toBe('plain ![alt](x.png)');
+    });
+
+    it('keeps the original node when a failed preview would discard image attributes', () => {
+        const initial = createState(createManager());
+        const state = initial.apply(initial.tr.insertText('![alt](bad.png){width=600}', 1));
+        const [image] = collectImages(state);
+
+        const fallback = state.tr
+            .insertText('![alt](bad.png)', image.pos, image.pos + 1)
+            .setMeta('image-load-failed', 'bad.png');
+
+        expect(state.apply(fallback).doc.eq(state.doc)).toBe(true);
     });
 
     it('skips images whose src failed to load', () => {

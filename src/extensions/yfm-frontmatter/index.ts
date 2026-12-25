@@ -1,4 +1,4 @@
-import type {Action, ActionSpec, ExtensionAuto} from '@gravity-ui/markdown-editor';
+import type {ActionSpec, ExtensionAuto} from '@gravity-ui/markdown-editor/wysiwyg/core';
 
 import {
     yfmFrontmatterAction,
@@ -7,12 +7,6 @@ import {
     yfmFrontmatterTokenName,
 } from './const';
 import {yfmFrontmatterPlugin} from './plugin';
-
-declare global {
-    interface WysiwygEditorActions {
-        [yfmFrontmatterAction]: Action;
-    }
-}
 
 const addFrontmatter: ActionSpec = {
     isEnable(state) {
@@ -37,39 +31,34 @@ const addFrontmatter: ActionSpec = {
 export const YfmFrontmatter: ExtensionAuto = (builder) => {
     builder
         .configureMd((md) => md.use(yfmFrontmatterPlugin))
-        .addNode(yfmFrontmatterNodeName, () => ({
-            fromMd: {
-                tokenSpec: {
-                    name: yfmFrontmatterNodeName,
-                    type: 'block' as const,
-                    noCloseToken: true,
+        .addNodeSpec(yfmFrontmatterNodeName, () => ({
+            content: 'text*',
+            group: 'block',
+            code: true,
+            marks: '',
+            selectable: true,
+            escapeText: false,
+            parseDOM: [
+                {
+                    tag: 'pre.yfm-frontmatter',
+                    preserveWhitespace: 'full' as const,
                 },
-                tokenName: yfmFrontmatterTokenName,
+            ],
+            toDOM() {
+                return ['pre', {class: 'yfm-frontmatter'}, ['code', 0]];
             },
-            spec: {
-                content: 'text*',
-                group: 'block',
-                code: true,
-                marks: '',
-                selectable: true,
-                escapeText: false,
-                parseDOM: [
-                    {
-                        tag: 'pre.yfm-frontmatter',
-                        preserveWhitespace: 'full' as const,
-                    },
-                ],
-                toDOM() {
-                    return ['pre', {class: 'yfm-frontmatter'}, ['code', 0]];
-                },
-            },
-            toMd: (state, node) => {
-                state.write('---\n');
-                state.text(node.textContent, false);
-                state.write('\n---');
-                state.closeBlock(node);
-            },
-        }));
+        }))
+        .addMarkdownTokenParserSpec(yfmFrontmatterTokenName, () => ({
+            name: yfmFrontmatterNodeName,
+            type: 'block' as const,
+            noCloseToken: true,
+        }))
+        .addNodeSerializerSpec(yfmFrontmatterNodeName, () => (state, node) => {
+            state.write('---\n');
+            state.text(node.textContent, false);
+            state.write('\n---');
+            state.closeBlock(node);
+        });
 
     builder.addAction(yfmFrontmatterAction, () => addFrontmatter);
 };

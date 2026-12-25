@@ -1,6 +1,7 @@
 {
   "sidebar": {
     "welcome": "Welcome to Diplodoc",
+    "settings": "Settings",
     "search_placeholder": "Find file...",
     "empty_placeholder": "Files not found",
     "init": "Init empty project",
@@ -8,6 +9,7 @@
     "install_yfm": "Install yfm with `npm i @diplodoc/cli -g`. Do this?"
   },
   "editor": {
+    "video_url": "Video URL",
     "error": "Editor error"
   },
   "yes": "Yes",

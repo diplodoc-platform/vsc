@@ -1,4 +1,4 @@
-import {Button, Icon, ThemeProvider, Toaster, ToasterProvider} from '@gravity-ui/uikit';
+import {Button, Icon, Provider, Toaster, ToasterProvider} from '@gravity-ui/uikit';
 import {Gear} from '@gravity-ui/icons';
 import {useEffect, useState} from 'react';
 
@@ -56,6 +56,7 @@ export function Sidebar() {
                 <Button
                     size="l"
                     view="normal"
+                    aria-label={t('sidebar.settings')}
                     onClick={handleSettingsClick}
                     children={<Icon data={Gear} size={18} />}
                 />
@@ -72,12 +73,12 @@ export function App() {
     const theme = useVscodeTheme();
 
     return (
-        <ThemeProvider theme={theme}>
+        <Provider theme={theme}>
             <ToasterProvider toaster={toaster}>
                 <ErrorBoundary>
                     <Sidebar />
                 </ErrorBoundary>
             </ToasterProvider>
-        </ThemeProvider>
+        </Provider>
     );
 }

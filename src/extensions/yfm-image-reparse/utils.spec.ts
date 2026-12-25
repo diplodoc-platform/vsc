@@ -7,6 +7,13 @@ describe('parseInlineAttrs', () => {
         expect(parseInlineAttrs('{width=600}')).toMatchObject({width: '600', height: null});
     });
 
+    it('keeps CSS sizes and data attributes out of numeric dimensions', () => {
+        expect(parseInlineAttrs('{width=100% height=1.5em data-width=300}')).toEqual({
+            width: null,
+            height: null,
+        });
+    });
+
     it('extracts height', () => {
         expect(parseInlineAttrs('{height=300}')).toMatchObject({width: null, height: '300'});
     });

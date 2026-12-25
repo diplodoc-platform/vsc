@@ -1,4 +1,4 @@
-import {VideoService} from '@gravity-ui/markdown-editor/extensions/yfm/Video/VideoSpecs/md-video.js';
+import {VideoService} from '@diplodoc/transform/plugins/video/const';
 
 export function detectVideoService(url: string): VideoService {
     if (/(?:youtube\.com|youtu\.be)/i.test(url)) {

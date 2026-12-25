@@ -1,14 +1,17 @@
 import * as vscode from 'vscode';
 
 import {getBaseHtml} from '../../ui/html';
+import {logger} from '../utils';
 import * as telemetry from '../telemetry';
 import {EVENTS} from '../telemetry/constants';
 
 export abstract class BaseEditor {
-    isUpdatingFromWebview = false;
     protected readonly _extensionUri: vscode.Uri;
     protected _panel?: vscode.WebviewPanel;
     protected _currentDocUri?: vscode.Uri;
+    private isUpdatingFromWebview = false;
+    private _pending = Promise.resolve();
+    private _retry?: {document: vscode.TextDocument; version: number; text: string};
     private _panelDisposables: vscode.Disposable[] = [];
 
     constructor(extensionUri: vscode.Uri) {
@@ -42,7 +45,6 @@ export abstract class BaseEditor {
 
     async showFile(uri: vscode.Uri, column: vscode.ViewColumn = vscode.ViewColumn.One) {
         const document = await vscode.workspace.openTextDocument(uri);
-        const isNewPanel = !this._panel;
 
         if (this._panel) {
             this._panel.reveal(column);
@@ -58,40 +60,47 @@ export abstract class BaseEditor {
             });
         }
 
-        const editor = vscode.window.visibleTextEditors.find(
-            (e) => e.document.uri.toString() === uri.toString(),
-        );
-
-        if (editor) {
-            this.syncFromEditor(editor);
-        } else {
-            this._currentDocUri = uri;
-            const text = document.getText();
-            const fileName = uri.fsPath.split('/').pop() ?? '';
-            const content = this._transformForWebview(text, document);
-
-            if (this._panel) {
-                this._panel.title = this._panelTitle(fileName);
-            }
-
-            this._onShowFileContent(content, fileName, isNewPanel);
-        }
+        await this._syncDocument(document);
     }
 
     syncFromEditor(editor: vscode.TextEditor) {
-        if (!this._panel) {
+        return this._syncDocument(editor.document);
+    }
+
+    syncIfOpen(document: vscode.TextDocument) {
+        if (
+            this.isUpdatingFromWebview ||
+            this._currentDocUri?.toString() !== document.uri.toString()
+        ) {
             return;
         }
 
-        this._currentDocUri = editor.document.uri;
-        const text = editor.document.getText();
-        const fileName = editor.document.fileName.split('/').pop() ?? '';
+        this._syncDocument(document, true).catch((error) => logger(String(error)));
+    }
+
+    protected async _syncDocument(document: vscode.TextDocument, onlyIfOpen = false) {
+        let pending;
+
+        do {
+            pending = this._pending;
+            await pending;
+        } while (pending !== this._pending);
+
+        if (
+            !this._panel ||
+            (onlyIfOpen && this._currentDocUri?.toString() !== document.uri.toString())
+        ) {
+            return;
+        }
+
+        this._retry = undefined;
+        this._currentDocUri = document.uri;
+        const text = document.getText();
+        const fileName = document.fileName.split('/').pop() ?? '';
 
         this._panel.title = this._panelTitle(fileName);
 
-        const content = this._transformForWebview(text, editor.document);
-
-        this._onSyncContent(content, fileName);
+        const content = this._transformForWebview(text, document);
 
         this._panel.webview.postMessage({
             command: 'setContent',
@@ -101,19 +110,8 @@ export abstract class BaseEditor {
         });
     }
 
-    protected _onSyncContent(_content: string, _fileName: string) {}
-
     protected _extraSetContentFields(): Record<string, unknown> {
-        return {};
-    }
-
-    protected _onShowFileContent(content: string, fileName: string, _isNewPanel: boolean) {
-        this._panel?.webview.postMessage({
-            command: 'setContent',
-            text: content,
-            fileName,
-            ...this._extraSetContentFields(),
-        });
+        return {uri: this._currentDocUri?.toString()};
     }
 
     protected _onPanelCreated() {}
@@ -163,36 +161,100 @@ export abstract class BaseEditor {
             vscode.env.language,
         );
 
+        let pendingChange: Record<string, unknown> | undefined;
+
         this._panelDisposables.push(
             webview.onDidReceiveMessage((message: Record<string, unknown>) => {
-                this._onWebviewMessage(message);
+                if (message.command === 'change' || message.command === 'save') {
+                    if (message.uri !== this._currentDocUri?.toString()) {
+                        return;
+                    }
+
+                    if (message.command === 'change' && pendingChange) {
+                        pendingChange.text = message.text;
+
+                        return;
+                    }
+
+                    pendingChange = message.command === 'change' ? message : undefined;
+                }
+
+                this._pending = this._pending
+                    .then(async () => {
+                        if (message === pendingChange) {
+                            pendingChange = undefined;
+                        }
+
+                        await this._onWebviewMessage(message);
+
+                        if (message.command === 'ready' && this._currentDocUri) {
+                            const document = await vscode.workspace.openTextDocument(
+                                this._currentDocUri,
+                            );
+
+                            this.syncIfOpen(document);
+                        }
+                    })
+                    .catch((error) => logger(String(error)));
             }),
         );
     }
 
-    protected async _applyToDocument(text: string) {
-        if (!this._currentDocUri) {
+    protected async _applyToDocument(text: string, changed = true) {
+        const uri = this._currentDocUri;
+
+        if (!uri) {
             return;
         }
 
-        const document = await vscode.workspace.openTextDocument(this._currentDocUri);
+        const document = await vscode.workspace.openTextDocument(uri);
+
+        if (this._currentDocUri !== uri) {
+            return;
+        }
+
         const content = this._transformFromWebview(text, document);
+        const original = document.getText();
+        const retry = this._retry;
+        this._retry = undefined;
 
-        if (content === document.getText()) {
+        if (
+            content === original ||
+            content.replace(/\r\n/g, '\n') === original.replace(/\r\n/g, '\n')
+        ) {
+            return document;
+        }
+
+        if (
+            !changed &&
+            (retry?.document !== document ||
+                retry.version !== document.version ||
+                retry.text !== text)
+        ) {
             return;
         }
 
+        this._retry = {document, version: document.version, text};
         this.isUpdatingFromWebview = true;
 
         try {
             const edit = new vscode.WorkspaceEdit();
             const fullRange = new vscode.Range(
                 document.positionAt(0),
-                document.positionAt(document.getText().length),
+                document.positionAt(original.length),
             );
 
-            edit.replace(this._currentDocUri, fullRange, content);
-            await vscode.workspace.applyEdit(edit);
+            edit.replace(uri, fullRange, content);
+
+            const applied = await vscode.workspace.applyEdit(edit);
+
+            if (applied) {
+                this._retry = undefined;
+
+                return document;
+            }
+
+            return;
         } catch (error) {
             telemetry.sendException(error instanceof Error ? error : new Error(String(error)), {
                 event: EVENTS.EDITOR_APPLY_ERROR,
@@ -208,7 +270,7 @@ export abstract class BaseEditor {
         const editor = vscode.window.activeTextEditor;
 
         if (editor && this._canSync(editor)) {
-            this.syncFromEditor(editor);
+            this.syncFromEditor(editor).catch((error) => logger(String(error)));
         }
     }
 }

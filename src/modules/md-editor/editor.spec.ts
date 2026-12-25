@@ -8,17 +8,12 @@ vi.mock('../telemetry', () => ({
     sendException: vi.fn(),
 }));
 
-vi.mock('../../utils', () => ({
-    isBlocksYaml: () => false,
-    wrapPageConstructor: (t: string) => t,
-    unwrapPageConstructor: (t: string) => t,
-}));
-
 vi.mock('../utils', () => ({
     getVscConfig: (_name: string, def: unknown) => def,
 }));
 
 vi.mock('vscode', () => ({
+    env: {language: 'en'},
     Range: class {
         start: unknown;
         end: unknown;
@@ -50,10 +45,9 @@ interface WebviewLike {
 
 interface EditorInternals {
     _currentDocUri: vscode.Uri | undefined;
-    _pendingSync: {text: string; fileName: string; imageDirUri?: string} | undefined;
     _panel: {webview: WebviewLike} | undefined;
+    _setupWebview(webview: vscode.Webview): void;
     _extraSetContentFields(): Record<string, unknown>;
-    _onShowFileContent(content: string, fileName: string, isNewPanel: boolean): void;
     _onWebviewMessage(message: Record<string, unknown>): Promise<void>;
     _transformForWebview(text: string, document: vscode.TextDocument): string;
     _transformFromWebview(text: string, document: vscode.TextDocument): string;
@@ -99,40 +93,17 @@ describe('MdEditor._extraSetContentFields', () => {
     });
 });
 
-describe('MdEditor._onShowFileContent', () => {
-    let postMessage: (msg: unknown) => void;
-
-    beforeEach(() => {
-        vi.clearAllMocks();
-        postMessage = vi.fn() as unknown as (msg: unknown) => void;
-    });
-
-    it('stores content in _pendingSync when isNewPanel=true', () => {
-        const editor = makeEditor();
-        access(editor)._currentDocUri = undefined;
-        access(editor)._panel = {webview: {postMessage}};
-
-        access(editor)._onShowFileContent('text', 'file.md', true);
-
-        expect(access(editor)._pendingSync).toMatchObject({text: 'text', fileName: 'file.md'});
-        expect(postMessage).not.toHaveBeenCalled();
-    });
-
-    it('posts setContent message when isNewPanel=false', () => {
-        const editor = makeEditor();
-        access(editor)._currentDocUri = undefined;
-        access(editor)._panel = {webview: {postMessage}};
-
-        access(editor)._onShowFileContent('text', 'file.md', false);
-
-        expect(postMessage).toHaveBeenCalledWith(
-            expect.objectContaining({command: 'setContent', text: 'text', fileName: 'file.md'}),
-        );
-    });
-});
-
 describe('MdEditor webview transforms', () => {
     const document = {} as vscode.TextDocument;
+
+    it('keeps the editor wrapper out of YAML after commenting out the blocks key', () => {
+        const editor = access(makeEditor());
+        const yaml = {languageId: 'yaml'} as vscode.TextDocument;
+        const markup = editor._transformForWebview('blocks: []\n', yaml);
+        const changed = markup.replace('blocks:', '# blocks:');
+
+        expect(editor._transformFromWebview(changed, yaml)).toBe('# blocks: []\n');
+    });
 
     it('round-trips liquid variables through the webview transforms', () => {
         const editor = makeEditor();
@@ -188,6 +159,65 @@ describe('MdEditor._onWebviewMessage', () => {
         await access(editor)._onWebviewMessage({command: 'change', text: 'normalized'});
 
         expect(vscode.workspace.applyEdit).toHaveBeenCalledTimes(1);
+    });
+
+    it('finishes a save received while switching documents before changing the URI', async () => {
+        const editor = makeEditor();
+        const current = vscode.Uri.file('/one.md');
+        const other = vscode.Uri.file('/two.md');
+        const onDidReceiveMessage = vi.fn();
+        const webview = {
+            onDidReceiveMessage,
+            postMessage: vi.fn(),
+            asWebviewUri: (uri: vscode.Uri) => uri,
+        };
+
+        access(editor)._currentDocUri = current;
+        access(editor)._panel = {webview};
+        access(editor)._setupWebview(webview as unknown as vscode.Webview);
+
+        const receive = onDidReceiveMessage.mock.calls[0][0];
+
+        receive({command: 'change', text: 'latest', uri: current.toString()});
+
+        const switching = editor.syncFromEditor({
+            document: {uri: other, fileName: 'two.md', getText: () => 'other'},
+        } as vscode.TextEditor);
+
+        receive({command: 'save', text: 'latest', uri: current.toString()});
+        await switching;
+
+        expect(vscode.workspace.openTextDocument).toHaveBeenLastCalledWith(current);
+        expect(save).toHaveBeenCalledTimes(1);
+        expect(webview.postMessage).toHaveBeenLastCalledWith(
+            expect.objectContaining({uri: other.toString(), text: 'other'}),
+        );
+    });
+
+    it('does not overwrite an external edit on a repeated save without input', async () => {
+        const editor = makeEditor();
+        access(editor)._currentDocUri = vscode.Uri.file('/doc.md');
+
+        await access(editor)._onWebviewMessage({command: 'save', changed: false, text: 'stale'});
+
+        expect(vscode.workspace.applyEdit).not.toHaveBeenCalled();
+        expect(save).not.toHaveBeenCalled();
+    });
+
+    it('retries a rejected edit without saving the previous buffer', async () => {
+        const editor = makeEditor();
+        access(editor)._currentDocUri = vscode.Uri.file('/doc.md');
+        vi.mocked(vscode.workspace.applyEdit).mockResolvedValueOnce(false);
+
+        await access(editor)._onWebviewMessage({command: 'save', text: ''});
+
+        expect(vscode.workspace.applyEdit).toHaveBeenCalledTimes(1);
+        expect(save).not.toHaveBeenCalled();
+
+        await access(editor)._onWebviewMessage({command: 'save', changed: false, text: ''});
+
+        expect(vscode.workspace.applyEdit).toHaveBeenCalledTimes(2);
+        expect(save).toHaveBeenCalledTimes(1);
     });
 
     it('writes to the document and saves on a save message', async () => {

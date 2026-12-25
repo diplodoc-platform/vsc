@@ -1,18 +1,22 @@
-import type {MarkdownEditorMode, MarkdownEditorPreset} from '@gravity-ui/markdown-editor';
+import type {
+    MarkdownEditorMode,
+    MarkdownEditorPreset,
+    UseMarkdownEditorProps,
+} from '@gravity-ui/markdown-editor';
 
-import {useMarkdownEditor, wysiwygToolbarConfigs} from '@gravity-ui/markdown-editor';
-import {useCallback, useEffect, useMemo, useRef} from 'react';
-import {Color, colorMarkName} from '@gravity-ui/markdown-editor/extensions/yfm/Color/index.js';
-import {Math as MathExtension} from '@gravity-ui/markdown-editor/extensions/additional/Math/index.js';
-import {Mermaid as MermaidExtension} from '@gravity-ui/markdown-editor/extensions/additional/Mermaid/index.js';
-import {YfmHtmlBlock} from '@gravity-ui/markdown-editor/extensions/additional/YfmHtmlBlock/index.js';
-import {YfmPageConstructorExtension} from '@gravity-ui/markdown-editor-page-constructor-extension';
-import {wYfmPageConstructorItemData} from '@gravity-ui/markdown-editor-page-constructor-extension/configs';
+import {htmlBlockDefaultSanitizer} from '@diplodoc/html-extension';
+import {useMarkdownEditor} from '@gravity-ui/markdown-editor';
+import {Color, colorMarkName} from '@gravity-ui/markdown-editor/wysiwyg/extensions';
+import {YfmHtmlBlock} from '@gravity-ui/markdown-editor-yfm-html-block-extension';
+import {LatexExtension} from '@gravity-ui/markdown-editor-yfm-latex-extension';
+import {Mermaid} from '@gravity-ui/markdown-editor-yfm-mermaid-extension';
+import {YfmPageConstructorExtension} from '@gravity-ui/markdown-editor-yfm-page-constructor-extension';
+import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import {flushSync} from 'react-dom';
 
+import {lang} from '../../i18n';
 import {YfmComment} from '../../extensions/yfm-comment';
-import {wYfmCommentItemData} from '../../extensions/yfm-comment/toolbar';
 import {YfmInclude} from '../../extensions/yfm-include';
-import {wYfmIncludeItemData} from '../../extensions/yfm-include/toolbar';
 import {YfmFrontmatter} from '../../extensions/yfm-frontmatter';
 import {YfmDirective} from '../../extensions/yfm-directive';
 import {YfmTables} from '../../extensions/yfm-tables';
@@ -21,8 +25,8 @@ import {YfmImageReparse} from '../../extensions/yfm-image-reparse';
 import {YfmLinks} from '../../extensions/yfm-links';
 import {YfmLiquidInline} from '../../extensions/yfm-liquid-inline';
 import {YfmSerializer} from '../../extensions/yfm-serializer';
+import {createEditorSync} from '../editor-sync';
 import {isTrustedOrigin, resolveMediaSrc} from '../utils';
-import {debounce} from '../../utils';
 
 interface EditorParams {
     setFileName: (name: string) => void;
@@ -36,32 +40,16 @@ declare const acquireVsCodeApi: () => {
     setState: (state: unknown) => void;
 };
 
-export const vscodeApi = acquireVsCodeApi();
-
-const {
-    wMathInlineItemData,
-    wMathBlockItemData,
-    wMermaidItemData,
-    wYfmHtmlBlockItemData,
-    wCommandMenuConfigByPreset,
-} = wysiwygToolbarConfigs;
-
-const HIDDEN_COMMAND_MENU_IDS = new Set(['checkbox', 'file']);
-
-const commandMenuActions = [
-    ...wCommandMenuConfigByPreset.yfm.filter((item) => !HIDDEN_COMMAND_MENU_IDS.has(item.id)),
-    wMathInlineItemData,
-    wMathBlockItemData,
-    wMermaidItemData,
-    wYfmPageConstructorItemData,
-    wYfmHtmlBlockItemData,
-    wYfmIncludeItemData,
-    wYfmCommentItemData,
-];
+const vscodeApi = acquireVsCodeApi();
 
 export function useEditor({setFileName, preset, mode}: EditorParams) {
-    const isSettingContent = useRef<boolean>(false);
-    const lastContent = useRef<string>('');
+    const [source, setSource] = useState<{
+        uri: string;
+        markup: string;
+        mode: MarkdownEditorMode;
+        toolbarVisible: boolean;
+    }>();
+    const onReparse = useRef<() => void>(undefined);
     const imageDirUriRef = useRef<string | undefined>(undefined);
 
     const resolveImageSrc = useCallback(
@@ -69,16 +57,17 @@ export function useEditor({setFileName, preset, mode}: EditorParams) {
         [],
     );
 
-    const editor = useMarkdownEditor({
+    const options: UseMarkdownEditorProps = {
         preset: preset ?? 'yfm',
         md: {
             html: true,
         },
         initial: {
-            mode: mode ?? 'wysiwyg',
+            mode: source?.mode ?? mode ?? 'wysiwyg',
+            markup: source?.markup,
+            toolbarVisible: source?.toolbarVisible,
         },
         wysiwygConfig: {
-            disableMarkdownAttrs: true,
             escapeConfig: {
                 commonEscape: /.^/,
                 startOfLineEscape: /.^/,
@@ -93,31 +82,29 @@ export function useEditor({setFileName, preset, mode}: EditorParams) {
                         return ['span', {style: `color: ${color};`, 'data-color': color}, 0];
                     },
                 }));
-                builder.use(MathExtension, {
+                builder.use(LatexExtension, {
                     loadRuntimeScript: () => {
                         import('@diplodoc/latex-extension/runtime');
                         import('@diplodoc/latex-extension/runtime/styles');
                     },
                 });
-                builder.use(MermaidExtension, {
+                builder.use(Mermaid, {
                     loadRuntimeScript: () => {
                         import('@diplodoc/mermaid-extension/runtime');
                     },
                 });
                 builder.use(YfmPageConstructorExtension, {
-                    transformerOptions: {
-                        lang: (document.documentElement.lang || 'en') as 'en',
-                    },
+                    transformerOptions: {lang},
                 });
                 builder.use(YfmComment);
-                builder.use(YfmHtmlBlock, {});
+                builder.use(YfmHtmlBlock, {sanitize: htmlBlockDefaultSanitizer});
                 builder.use(YfmInclude);
                 builder.use(YfmFrontmatter);
                 builder.use(YfmDirective);
                 builder.use(YfmLiquidInline);
                 builder.use(YfmTables);
                 builder.use(YfmVideo);
-                builder.use(YfmImageReparse);
+                builder.use(YfmImageReparse, () => onReparse.current?.());
                 builder.use(YfmLinks);
                 builder.use(YfmSerializer);
                 builder.overrideNodeSpec('paragraph', (prev) => ({
@@ -142,40 +129,26 @@ export function useEditor({setFileName, preset, mode}: EditorParams) {
                 );
             },
             extensionOptions: {
-                commandMenu: {
-                    actions: commandMenuActions,
-                },
                 imgSize: {
                     resolveImageSrc,
                 },
             },
         },
-    });
+    };
 
-    const sendChange = useMemo(
-        () =>
-            debounce(() => {
-                if (isSettingContent.current) {
-                    return;
-                }
-
-                const value = editor.getValue();
-
-                if (value === lastContent.current) {
-                    return;
-                }
-
-                lastContent.current = value;
-                vscodeApi.postMessage({command: 'change', text: value});
-            }, 300),
-        [editor],
-    );
+    const uri = source?.uri;
+    const editor = useMarkdownEditor(options, [uri]);
+    const sync = useMemo(() => createEditorSync(editor, source, vscodeApi), [editor, source]);
 
     useEffect(() => {
-        editor.on('change', sendChange);
+        onReparse.current = sync.rememberSource;
+        const unsubscribe = sync.subscribe();
 
-        return () => editor.off('change', sendChange);
-    }, [editor, sendChange]);
+        return () => {
+            onReparse.current = undefined;
+            unsubscribe();
+        };
+    }, [sync]);
 
     useEffect(() => {
         function onMessage(event: MessageEvent) {
@@ -188,22 +161,34 @@ export function useEditor({setFileName, preset, mode}: EditorParams) {
             if (command === 'setContent') {
                 setFileName(name ?? '');
                 imageDirUriRef.current = imageDirUri as string | undefined;
-                isSettingContent.current = true;
-                editor.replace(text ?? '');
-                setTimeout(() => {
-                    isSettingContent.current = false;
-                    lastContent.current = editor.getValue();
-                }, 350);
+
+                if (event.data.uri !== uri) {
+                    flushSync(() => {
+                        setSource({
+                            uri: event.data.uri,
+                            markup: text ?? '',
+                            mode: editor.currentMode,
+                            toolbarVisible: editor.toolbarVisible,
+                        });
+                    });
+
+                    return;
+                }
+
+                sync.replace(text ?? '');
             } else if (command === 'setMode' && mode) {
                 editor.setEditorMode(mode);
             }
         }
 
         window.addEventListener('message', onMessage);
-        vscodeApi.postMessage({command: 'ready'});
 
         return () => window.removeEventListener('message', onMessage);
-    }, [editor]);
+    }, [editor, uri, setFileName, sync]);
 
-    return editor;
+    useEffect(() => {
+        vscodeApi.postMessage({command: 'ready'});
+    }, []);
+
+    return {editor, save: sync.save};
 }

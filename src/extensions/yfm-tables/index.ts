@@ -1,4 +1,4 @@
-import type {ExtensionAuto, SerializerNodeToken} from '@gravity-ui/markdown-editor';
+import type {ExtensionAuto, SerializerNodeToken} from '@gravity-ui/markdown-editor/wysiwyg/core';
 
 type State = Parameters<SerializerNodeToken>[0];
 type PMNode = Parameters<SerializerNodeToken>[1];

@@ -9,7 +9,7 @@ function createMd() {
     return md;
 }
 
-function inlineTokens(md: MarkdownIt, src: string) {
+function inlineTokens(md: ReturnType<typeof createMd>, src: string) {
     const tokens = md.parse(src, {});
     const inline = tokens.find((t) => t.type === 'inline');
     return inline?.children ?? [];

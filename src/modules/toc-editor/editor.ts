@@ -33,13 +33,24 @@ export class TocEditor extends BaseEditor {
     }
 
     protected async _onWebviewMessage(message: Record<string, unknown>) {
-        if (message.command === 'change') {
-            if (!this._hasEmittedEdit) {
-                this._hasEmittedEdit = true;
-                telemetry.sendEvent(EVENTS.TOC_EDITOR_EDITED);
-            }
+        const {command, text} = message;
 
-            await this._applyToDocument(message.text as string);
+        if ((command !== 'save' && command !== 'change') || typeof text !== 'string') {
+            return;
+        }
+
+        if (!this._hasEmittedEdit && (command === 'change' || message.changed)) {
+            this._hasEmittedEdit = true;
+            telemetry.sendEvent(EVENTS.TOC_EDITOR_EDITED);
+        }
+
+        const document = await this._applyToDocument(
+            text,
+            command === 'change' || message.changed !== false,
+        );
+
+        if (command === 'save') {
+            await document?.save();
         }
     }
 

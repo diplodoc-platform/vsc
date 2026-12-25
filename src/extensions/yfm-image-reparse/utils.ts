@@ -3,8 +3,8 @@ import type {InlineAttrs} from './types';
 const LEADING_ATTRS_RE = /^\s*(\{[^}]+\})/;
 
 export function parseInlineAttrs(attrsStr: string): {width: string | null; height: string | null} {
-    const widthMatch = /width=(\d+)/.exec(attrsStr);
-    const heightMatch = /height=(\d+)/.exec(attrsStr);
+    const widthMatch = /(?:^|[{\s])width=(\d+)(?=[}\s]|$)/.exec(attrsStr);
+    const heightMatch = /(?:^|[{\s])height=(\d+)(?=[}\s]|$)/.exec(attrsStr);
 
     return {
         width: widthMatch ? widthMatch[1] : null,

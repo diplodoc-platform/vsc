@@ -1,5 +1,4 @@
-import type MarkdownIt from 'markdown-it';
-import type Token from 'markdown-it/lib/token';
+import type {MarkdownIt, Token} from 'markdown-it';
 
 import substitute from '@diplodoc/transform/lib/liquid/substitutions';
 import {filterTokens, getSrcTokenAttr, isExternalHref} from '@diplodoc/transform/lib/utils';
@@ -60,9 +59,9 @@ export function presetImagesPlugin(filePath: string, config: ProjectConfig = {})
         file: string,
         image: Token,
         attr: string,
-        value: string | null,
+        value: string | number | null,
     ) {
-        if (!value || !SUBSTITUTION_RE.test(value)) {
+        if (typeof value !== 'string' || !SUBSTITUTION_RE.test(value)) {
             return;
         }
 
@@ -92,7 +91,7 @@ export function presetImagesPlugin(filePath: string, config: ProjectConfig = {})
         }
 
         md.core.ruler.before('images', 'diplodoc_preset_images', (state) => {
-            const file: string = state.env.path || filePath;
+            const file = (typeof state.env.path === 'string' && state.env.path) || filePath;
 
             filterTokens(state.tokens, 'inline', (inline, {commented}) => {
                 if (commented || !inline.children) {

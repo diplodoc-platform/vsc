@@ -1,16 +1,17 @@
-import type {WToolbarSingleItemData} from '@gravity-ui/markdown-editor';
+import type {ToolbarItem} from '@gravity-ui/markdown-editor/toolbars';
 
 import {Comment} from '@gravity-ui/icons';
-import {ToolbarDataType} from '@gravity-ui/markdown-editor';
 
 import {yfmCommentAction} from './const';
 
-export const wYfmCommentItemData: WToolbarSingleItemData = {
-    id: yfmCommentAction,
-    type: ToolbarDataType.SingleButton,
-    title: 'Comment',
-    icon: {data: Comment},
-    exec: (e) => e.actions[yfmCommentAction].run(),
-    isActive: (e) => e.actions[yfmCommentAction].isActive(),
-    isEnable: (e) => e.actions[yfmCommentAction].isEnable(),
+export const wYfmCommentItemData: ToolbarItem = {
+    view: {
+        title: 'Comment',
+        icon: {data: Comment},
+    },
+    wysiwyg: {
+        exec: (e) => e.actions[yfmCommentAction].run(),
+        isActive: (e) => e.actions[yfmCommentAction].isActive(),
+        isEnable: (e) => e.actions[yfmCommentAction].isEnable(),
+    },
 };

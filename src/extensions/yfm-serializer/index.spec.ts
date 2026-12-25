@@ -1,4 +1,4 @@
-import type {ExtensionAuto} from '@gravity-ui/markdown-editor';
+import type {ExtensionAuto} from '@gravity-ui/markdown-editor/wysiwyg/core';
 
 import {describe, expect, it, vi} from 'vitest';
 
@@ -13,10 +13,6 @@ interface MockNode {
     attrs: Record<string, unknown>;
     textContent: string;
     nodeSize: number;
-    isText?: boolean;
-    isAtom?: boolean;
-    content?: {size: number};
-    descendants?: (fn: (node: MockNode) => boolean) => void;
 }
 
 function makeMockState() {
@@ -50,72 +46,13 @@ function makeNode(attrs: Record<string, unknown> = {}, text = '', nodeSize?: num
         attrs,
         textContent: text,
         nodeSize: nodeSize ?? (text ? 2 + text.length : 2),
-        isText: false,
-        isAtom: false,
-        content: {size: text ? text.length : 0},
-        descendants(fn: (node: MockNode) => boolean) {
-            if (text) {
-                fn({
-                    type: {name: 'text'},
-                    attrs: {},
-                    textContent: text,
-                    nodeSize: text.length,
-                    isText: true,
-                    isAtom: false,
-                } as MockNode);
-            }
-        },
-    };
-}
-
-function makeEmptyContentNode(): MockNode {
-    return {
-        type: {name: 'mock'},
-        attrs: {},
-        textContent: '',
-        nodeSize: 4,
-        isText: false,
-        isAtom: false,
-        content: {size: 0},
-        descendants(fn: (node: MockNode) => boolean) {
-            fn({
-                type: {name: 'paragraph'},
-                attrs: {},
-                textContent: '',
-                nodeSize: 2,
-                isText: false,
-                isAtom: false,
-                content: {size: 0},
-            } as MockNode);
-        },
-    };
-}
-
-function makeContentNode(text: string): MockNode {
-    return {
-        type: {name: 'mock'},
-        attrs: {},
-        textContent: text,
-        nodeSize: 4 + text.length,
-        isText: false,
-        isAtom: false,
-        content: {size: text.length + 2},
-        descendants(fn: (node: MockNode) => boolean) {
-            fn({
-                type: {name: 'text'},
-                attrs: {},
-                textContent: text,
-                nodeSize: text.length,
-                isText: true,
-                isAtom: false,
-            } as MockNode);
-        },
     };
 }
 
 function getSerializer(nodeName: string): SerializerFn {
     let fn: SerializerFn = () => {};
     const builder = {
+        configureMd: vi.fn(),
         overrideNodeSerializerSpec(name: string, cb: SerializerCb) {
             if (name === nodeName) {
                 fn = cb(() => {
@@ -137,6 +74,7 @@ describe('YfmSerializer', () => {
     it('registers all overrides', () => {
         const overrides: string[] = [];
         const builder = {
+            configureMd: vi.fn(),
             overrideNodeSerializerSpec(name: string) {
                 overrides.push(name);
                 return builder;
@@ -149,8 +87,6 @@ describe('YfmSerializer', () => {
         expect(overrides).toContain('bullet_list');
         expect(overrides).toContain('yfm_note_title');
         expect(overrides).toContain('yfm_cut_title');
-        expect(overrides).toContain('yfm_note_content');
-        expect(overrides).toContain('yfm_cut_content');
     });
 });
 
@@ -180,6 +116,7 @@ describe('yfm_note_title serializer fix', () => {
     it('calls prev for non-empty note title', () => {
         const prevCalled = {value: false};
         const builder = {
+            configureMd: vi.fn(),
             overrideNodeSerializerSpec(name: string, cb: SerializerCb) {
                 if (name === 'yfm_note_title') {
                     const fn = cb(() => {
@@ -226,6 +163,7 @@ describe('yfm_cut_title serializer fix', () => {
     it('calls prev for non-empty cut title', () => {
         const prevCalled = {value: false};
         const builder = {
+            configureMd: vi.fn(),
             overrideNodeSerializerSpec(name: string, cb: SerializerCb) {
                 if (name === 'yfm_cut_title') {
                     const fn = cb(() => {
@@ -233,76 +171,6 @@ describe('yfm_cut_title serializer fix', () => {
                     });
 
                     fn({}, makeNode({}, 'Click me', 12), makeNode({'data-markup': '{%'}), 0);
-                }
-
-                return builder;
-            },
-        };
-
-        // eslint-disable-next-line new-cap
-        YfmSerializer(builder as unknown as ExtensionBuilder);
-
-        expect(prevCalled.value).toBe(true);
-    });
-});
-
-describe('yfm_note_content serializer fix', () => {
-    const serialize = getSerializer('yfm_note_content');
-
-    it('does not substitute placeholder for empty content', () => {
-        const state = makeMockState();
-
-        serialize(state, makeEmptyContentNode(), makeNode(), 0);
-
-        expect(state.out).toBe('\n');
-        expect(state.out).not.toContain('Note content');
-    });
-
-    it('calls prev for non-empty content', () => {
-        const prevCalled = {value: false};
-        const builder = {
-            overrideNodeSerializerSpec(name: string, cb: SerializerCb) {
-                if (name === 'yfm_note_content') {
-                    const fn = cb(() => {
-                        prevCalled.value = true;
-                    });
-
-                    fn({}, makeContentNode('Some text'), makeNode(), 0);
-                }
-
-                return builder;
-            },
-        };
-
-        // eslint-disable-next-line new-cap
-        YfmSerializer(builder as unknown as ExtensionBuilder);
-
-        expect(prevCalled.value).toBe(true);
-    });
-});
-
-describe('yfm_cut_content serializer fix', () => {
-    const serialize = getSerializer('yfm_cut_content');
-
-    it('does not substitute placeholder for empty content', () => {
-        const state = makeMockState();
-
-        serialize(state, makeEmptyContentNode(), makeNode(), 0);
-
-        expect(state.out).toBe('\n');
-        expect(state.out).not.toContain('Cut');
-    });
-
-    it('calls prev for non-empty cut content', () => {
-        const prevCalled = {value: false};
-        const builder = {
-            overrideNodeSerializerSpec(name: string, cb: SerializerCb) {
-                if (name === 'yfm_cut_content') {
-                    const fn = cb(() => {
-                        prevCalled.value = true;
-                    });
-
-                    fn({}, makeContentNode('Cut body text'), makeNode(), 0);
                 }
 
                 return builder;

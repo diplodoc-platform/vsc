@@ -1,5 +1,5 @@
 .filesList,
-.filesList div {
+.filesList > div {
     width: 100%;
     display: grid;
     justify-items: left;
@@ -15,18 +15,13 @@
         font-weight: 700;
     }
 
-    div {
+    > div {
         gap: 4px;
     }
 }
 
-.filesItems div {
-    display: grid;
+.filesItems {
+    --g-list-item-view-line-height: 20px;
+    width: 100%;
     gap: 4px;
-}
-
-.fileItem {
-    padding: 2px 8px !important; /* stylelint-disable-line declaration-no-important */
-    border-radius: 4px;
-    cursor: pointer;
 }

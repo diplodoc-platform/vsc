@@ -1,5 +1,4 @@
-import type MarkdownIt from 'markdown-it';
-import type StateInline from 'markdown-it/lib/rules_inline/state_inline';
+import type {MarkdownIt, StateInline} from 'markdown-it';
 
 export const yfmLiquidInlineTokenName = 'yfm_liquid_inline';
 export const yfmLiquidInlineNodeName = 'yfm-liquid-inline';

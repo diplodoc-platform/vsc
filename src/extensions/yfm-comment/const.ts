@@ -1,4 +1,4 @@
-import {nodeTypeFactory} from '@gravity-ui/markdown-editor';
+import {nodeTypeFactory} from '@gravity-ui/markdown-editor/wysiwyg/utils';
 
 export const yfmCommentNodeName = 'yfm-comment';
 export {yfmCommentTokenName} from './plugin';

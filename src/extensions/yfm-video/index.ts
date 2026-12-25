@@ -1,12 +1,8 @@
-import type {ExtensionAuto, ExtensionNodeSpec} from '@gravity-ui/markdown-editor';
+import type {DOMOutputSpec} from '@gravity-ui/markdown-editor/pm/model';
+import type {ExtensionAuto} from '@gravity-ui/markdown-editor/wysiwyg/core';
 
-import {
-    VideoService,
-    defaults,
-} from '@gravity-ui/markdown-editor/extensions/yfm/Video/VideoSpecs/md-video.js';
-import {VideoAttr} from '@gravity-ui/markdown-editor/extensions/yfm/Video/VideoSpecs/const.js';
-
-type DOMOutputSpec = ReturnType<NonNullable<ExtensionNodeSpec['spec']['toDOM']>>;
+import {VideoService, defaults} from '@diplodoc/transform/plugins/video/const';
+import {VideoAttr} from '@gravity-ui/markdown-editor/_/wysiwyg/extensions/yfm/Video/VideoSpecs/const.js';
 
 const EXTERNAL_SERVICES: ReadonlySet<string> = new Set([
     VideoService.url,

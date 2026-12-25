@@ -7,7 +7,6 @@ import * as telemetry from '../telemetry';
 import {EVENTS} from '../telemetry/constants';
 
 export class MdEditor extends BaseEditor {
-    private _pendingSync?: {text: string; fileName: string; imageDirUri?: string};
     private _leadingWhitespace = '';
     private _trailingWhitespace = '';
     private _configListener?: vscode.Disposable;
@@ -33,15 +32,15 @@ export class MdEditor extends BaseEditor {
     }
 
     protected _transformForWebview(text: string, document: vscode.TextDocument) {
-        const {leading, trailing, body} = this._extractWhitespace(text);
+        const {leading, trailing, body} = this._extractWhitespace(text.replace(/\r\n/g, '\n'));
         this._leadingWhitespace = leading;
         this._trailingWhitespace = trailing;
 
-        return isBlocksYaml(document) ? wrapPageConstructor(body) : body;
+        return document.languageId === 'yaml' ? wrapPageConstructor(body) : body;
     }
 
     protected _transformFromWebview(text: string, document: vscode.TextDocument) {
-        const content = isBlocksYaml(document) ? unwrapPageConstructor(text) : text;
+        const content = document.languageId === 'yaml' ? unwrapPageConstructor(text) : text;
 
         return this._leadingWhitespace + content.replace(/\n+$/, '') + this._trailingWhitespace;
     }
@@ -52,55 +51,28 @@ export class MdEditor extends BaseEditor {
             this._panel?.webview.postMessage({command: 'setMode', mode});
 
             telemetry.sendEvent(EVENTS.MD_EDITOR_MODE, {mode});
-
-            if (this._pendingSync) {
-                this._panel?.webview.postMessage({
-                    command: 'setContent',
-                    ...this._pendingSync,
-                });
-                this._pendingSync = undefined;
-            }
         } else if (message.command === 'change') {
             await this._applyToDocument(message.text as string);
-        } else if (message.command === 'save') {
-            if (message.text) {
-                await this._applyToDocument(message.text as string);
-            }
-            await this._saveDocument();
+        } else if (message.command === 'save' && typeof message.text === 'string') {
+            const document = await this._applyToDocument(message.text, message.changed !== false);
 
-            telemetry.sendEvent(EVENTS.MD_EDITOR_SAVED);
+            if (document) {
+                await this._saveDocument(document);
+            }
         }
     }
 
     protected _extraSetContentFields(): Record<string, unknown> {
-        if (!this._currentDocUri || !this._panel) return {};
-        const dirUri = vscode.Uri.joinPath(this._currentDocUri, '..');
-        return {imageDirUri: this._panel.webview.asWebviewUri(dirUri).toString()};
-    }
-
-    protected _onSyncContent(content: string, fileName: string) {
-        this._pendingSync = {
-            text: content,
-            fileName,
-            ...this._extraSetContentFields(),
-        };
-    }
-
-    protected _onShowFileContent(content: string, fileName: string, isNewPanel: boolean) {
-        if (isNewPanel) {
-            this._pendingSync = {
-                text: content,
-                fileName,
-                ...this._extraSetContentFields(),
-            };
-        } else {
-            this._panel?.webview.postMessage({
-                command: 'setContent',
-                text: content,
-                fileName,
-                ...this._extraSetContentFields(),
-            });
+        if (!this._currentDocUri || !this._panel) {
+            return {};
         }
+
+        const dirUri = vscode.Uri.joinPath(this._currentDocUri, '..');
+
+        return {
+            ...super._extraSetContentFields(),
+            imageDirUri: this._panel.webview.asWebviewUri(dirUri).toString(),
+        };
     }
 
     protected _onPanelCreated() {
@@ -128,14 +100,11 @@ export class MdEditor extends BaseEditor {
         return {leading, trailing, body};
     }
 
-    private async _saveDocument() {
-        if (!this._currentDocUri) {
-            return;
-        }
-
+    private async _saveDocument(document: vscode.TextDocument) {
         try {
-            const document = await vscode.workspace.openTextDocument(this._currentDocUri);
-            await document.save();
+            if (await document.save()) {
+                telemetry.sendEvent(EVENTS.MD_EDITOR_SAVED);
+            }
         } catch (error) {
             telemetry.sendException(error instanceof Error ? error : new Error(String(error)), {
                 event: EVENTS.MD_EDITOR_SAVE_ERROR,
